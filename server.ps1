@@ -3,7 +3,7 @@
   [string]$HtmlPath = '',
   [string]$ExePath = '',
   [string]$HelpersDll = '',
-  [string]$AppVersion = '1.1.3',
+  [string]$AppVersion = '1.1.4',
   [switch]$NoBrowser,
   [switch]$ManagedByLauncher
 )
@@ -887,46 +887,208 @@ function Invoke-ActionOpenFolder($body) {
   } catch { return @{ ok=$false; message='No se pudo abrir la carpeta.' } }
 }
 
+function Read-StartupApprovedMap([string]$approvedPath) {
+  $map = @{}
+  $props = Get-ItemProperty $approvedPath -ErrorAction SilentlyContinue
+  if ($props) {
+    foreach ($p in $props.PSObject.Properties) {
+      if ($p.Name -notmatch '^PS' -and $p.Value -and $p.Value.Length -gt 0) {
+        $map[$p.Name] = (($p.Value[0] % 2) -eq 0)
+      }
+    }
+  }
+  return $map
+}
+
+function Get-FriendlyStartupInfo([string]$key, [string]$cmdOrPkg) {
+  $label = $key
+  $desc = 'Programa configurado para iniciar con Windows'
+  $lk = $key.ToLower()
+
+  if ($key -like 'GoogleChromeAutoLaunch*') { $label = 'Google Chrome (AutoLaunch)'; $desc = 'Precarga Chrome en segundo plano al encender' }
+  elseif ($key -like 'MicrosoftEdgeAutoLaunch*') { $label = 'Microsoft Edge (AutoLaunch)'; $desc = 'Precarga Edge en segundo plano al encender' }
+  elseif ($lk -eq 'ut') { $label = 'uTorrent'; $desc = 'Cliente de descargas BitTorrent' }
+  elseif ($lk -eq 'com.overwolf.curseforge') { $label = 'CurseForge'; $desc = 'Gestor de mods para juegos (Overwolf)' }
+  elseif ($lk -eq 'parsec.app.0') { $label = 'Parsec'; $desc = 'Escritorio remoto / streaming de baja latencia' }
+  elseif ($lk -eq 'securityhealth') { $label = 'Windows Security (Defender)'; $desc = 'Protección antivirus de Windows (recomendado mantener activo)' }
+  elseif ($lk -eq 'rtkauduservice') { $label = 'Realtek Audio Service'; $desc = 'Servicio de audio del PC (recomendado mantener activo)' }
+  elseif ($lk -eq 'riot vanguard') { $label = 'Riot Vanguard'; $desc = 'Anticheat de Riot Games (necesario para VALORANT / LoL)' }
+  elseif ($lk -eq 'radminvpn') { $label = 'Radmin VPN'; $desc = 'Red privada virtual para partidas LAN' }
+  elseif ($lk -eq 'sunjavaupdatesched') { $label = 'Java Update Scheduler'; $desc = 'Comprobador automático de actualizaciones de Java' }
+  elseif ($lk -eq 'adobeaamupdater-1.0') { $label = 'Adobe Updater'; $desc = 'Actualizador en segundo plano de Adobe' }
+  elseif ($lk -eq 'adobe ccxprocess') { $label = 'Adobe CCX Process'; $desc = 'Componente auxiliar de Adobe Creative Cloud' }
+  elseif ($lk -eq 'adobe creative cloud') { $label = 'Adobe Creative Cloud'; $desc = 'Panel y sincronización de Adobe Creative Cloud' }
+  elseif ($lk -eq 'lync') { $label = 'Skype for Business / Lync'; $desc = 'Cliente de mensajería empresarial de Microsoft' }
+  elseif ($lk -like '*bluestacks*') { $label = 'BlueStacks Services'; $desc = 'Servicios en segundo plano del emulador BlueStacks' }
+  elseif ($lk -like '*hidhide*') { $label = 'HidHide Updater'; $desc = 'Actualizador de controlador virtual de mandos' }
+  elseif ($KnownDescriptions.ContainsKey($lk)) { $desc = $KnownDescriptions[$lk] }
+  elseif ($cmdOrPkg -and $cmdOrPkg -match '([^\\/"'']+)\.exe') {
+    $exeBase = $Matches[1].ToLower()
+    if ($KnownDescriptions.ContainsKey($exeBase)) { $desc = $KnownDescriptions[$exeBase] }
+  }
+  return @{ label = $label; desc = $desc }
+}
+
 function Invoke-ActionStartupList {
-  $runProps = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
-  $approvedProps = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' -ErrorAction SilentlyContinue
-  $approvedMap = @{}
-  if ($approvedProps) {
-    foreach ($p in $approvedProps.PSObject.Properties) {
-      if ($p.Name -notmatch '^PS' -and $p.Value -and $p.Value.Length -gt 0) { $approvedMap[$p.Name] = (($p.Value[0] % 2) -eq 0) }
-    }
+  $items = New-Object System.Collections.Generic.List[object]
+
+  # 1, 2, 3: Registry Run keys (HKCU, HKLM 64-bit, HKLM 32-bit WOW6432Node)
+  $regSources = @(
+    @{ source='hkcu_run';   sourceLabel='Usuario';       reqAdmin=$false; runPath='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run';             appPath='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' },
+    @{ source='hklm_run';   sourceLabel='Sistema';       reqAdmin=$true;  runPath='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run';             appPath='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' },
+    @{ source='hklm_run32'; sourceLabel='Sistema 32-bit';reqAdmin=$true;  runPath='HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; appPath='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32' }
+  )
+  foreach ($rs in $regSources) {
+    try {
+      $runProps = Get-ItemProperty $rs.runPath -ErrorAction SilentlyContinue
+      if (-not $runProps) { continue }
+      $appMap = Read-StartupApprovedMap $rs.appPath
+      foreach ($p in $runProps.PSObject.Properties) {
+        if ($p.Name -match '^PS') { continue }
+        $key = [string]$p.Name
+        if ([string]::IsNullOrWhiteSpace($key)) { continue }
+        $enabled = if ($appMap.ContainsKey($key)) { [bool]$appMap[$key] } else { $true }
+        $info = Get-FriendlyStartupInfo $key ([string]$p.Value)
+        $items.Add([PSCustomObject]@{
+          key           = $key
+          label         = $info.label
+          desc          = $info.desc
+          enabled       = $enabled
+          source        = $rs.source
+          sourceLabel   = $rs.sourceLabel
+          requiresAdmin = [bool]$rs.reqAdmin
+        })
+      }
+    } catch {}
   }
-  $items = @()
-  if ($runProps) {
-    foreach ($p in $runProps.PSObject.Properties) {
-      if ($p.Name -match '^PS') { continue }
-      $key = $p.Name
-      $enabled = if ($approvedMap.ContainsKey($key)) { [bool]$approvedMap[$key] } else { $true }
-      $label = $key
-      if ($key -like 'GoogleChromeAutoLaunch*') { $label = 'Google Chrome (AutoLaunch)' }
-      elseif ($key -like 'MicrosoftEdgeAutoLaunch*') { $label = 'Microsoft Edge (AutoLaunch)' }
-      elseif ($key -eq 'ut') { $label = 'uTorrent' }
-      elseif ($key -eq 'com.overwolf.curseforge') { $label = 'CurseForge' }
-      elseif ($key -eq 'Parsec.App.0') { $label = 'Parsec' }
-      $lowerKey = $key.ToLower()
-      $desc = if ($KnownDescriptions.ContainsKey($lowerKey)) { $KnownDescriptions[$lowerKey] } elseif ($key -like 'GoogleChromeAutoLaunch*') { 'Precarga Chrome en segundo plano al encender' } elseif ($key -like 'MicrosoftEdgeAutoLaunch*') { 'Precarga Edge en segundo plano al encender' } else { 'Programa configurado para iniciar con Windows' }
-      $items += [PSCustomObject]@{ key=$key; label=$label; desc=$desc; enabled=$enabled }
-    }
+
+  # 4: Startup folders (User + All Users / ProgramData)
+  $folderSources = @(
+    @{ source='folder_user';   sourceLabel='Carpeta inicio';  reqAdmin=$false; dir=[Environment]::GetFolderPath('Startup');       appPath='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' },
+    @{ source='folder_common'; sourceLabel='Carpeta sistema'; reqAdmin=$true;  dir=[Environment]::GetFolderPath('CommonStartup'); appPath='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' }
+  )
+  foreach ($fs in $folderSources) {
+    try {
+      if (-not $fs.dir -or -not (Test-Path -LiteralPath $fs.dir)) { continue }
+      $appMap = Read-StartupApprovedMap $fs.appPath
+      Get-ChildItem -LiteralPath $fs.dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'desktop.ini' } | ForEach-Object {
+        $fname = [string]$_.Name
+        $base = [string]$_.BaseName
+        $enabled = if ($appMap.ContainsKey($fname)) { [bool]$appMap[$fname] } else { $true }
+        $info = Get-FriendlyStartupInfo $base $fname
+        $items.Add([PSCustomObject]@{
+          key           = $fname
+          label         = $info.label
+          desc          = if ($info.desc -eq 'Programa configurado para iniciar con Windows') { "Acceso directo en carpeta de inicio ($fname)" } else { $info.desc }
+          enabled       = $enabled
+          source        = $fs.source
+          sourceLabel   = $fs.sourceLabel
+          requiresAdmin = [bool]$fs.reqAdmin
+        })
+      }
+    } catch {}
   }
+
+  # 5: UWP / Microsoft Store Startup Tasks (Task Manager -> Startup Apps)
+  $uwpFriendly = @{
+    'Microsoft.GamingApp'            = @{ label='Xbox App';                  desc='Aplicación de Xbox para PC y Game Pass' }
+    'MSTeams'                        = @{ label='Microsoft Teams';           desc='Videollamadas y chat de Microsoft Teams' }
+    'Microsoft.YourPhone'            = @{ label='Enlace Móvil (Phone Link)'; desc='Sincronización de teléfono con Windows' }
+    'MicrosoftWindows.CrossDevice'   = @{ label='Dispositivos vinculados';   desc='Experiencia entre dispositivos de Windows' }
+    'Microsoft.WindowsTerminal'      = @{ label='Windows Terminal';          desc='Terminal de comandos de Windows' }
+    'Microsoft.StartExperiencesApp'  = @{ label='Microsoft Start (Widgets)'; desc='Noticias y widgets en segundo plano' }
+    '5319275A.WhatsAppDesktop'       = @{ label='WhatsApp';                  desc='Mensajería WhatsApp Desktop (Microsoft Store)' }
+    'SpotifyAB.SpotifyMusic'         = @{ label='Spotify (Store)';           desc='Reproductor de música Spotify (Microsoft Store)' }
+    'Microsoft.Copilot'              = @{ label='Microsoft Copilot';         desc='Asistente Microsoft Copilot al iniciar sesión' }
+    'Microsoft.OutlookForWindows'    = @{ label='Outlook (nuevo)';           desc='Correo Microsoft Outlook' }
+    'Microsoft.Todo'                 = @{ label='Microsoft To Do';           desc='Lista de tareas de Microsoft' }
+    'Disney.37853FC22B2CE'           = @{ label='Disney+';                   desc='Aplicación Disney+' }
+  }
+  try {
+    $uwpRoot = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData'
+    if (Test-Path -LiteralPath $uwpRoot) {
+      Get-ChildItem -LiteralPath $uwpRoot -ErrorAction SilentlyContinue | ForEach-Object {
+        $pkg = [string]$_.PSChildName
+        $pkgBase = ($pkg -split '_')[0]
+        Get-ChildItem -LiteralPath $_.PSPath -ErrorAction SilentlyContinue | ForEach-Object {
+          try {
+            $taskName = [string]$_.PSChildName
+            $props = Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue
+            if ($null -eq $props -or $null -eq $props.State) { return }
+            $st = [int]$props.State
+            $enabled = ($st -eq 2 -or $st -eq 4)
+            $uInfo = if ($uwpFriendly.ContainsKey($pkgBase)) {
+              $uwpFriendly[$pkgBase]
+            } else {
+              $cleanName = ($pkgBase -replace '^[A-Za-z0-9]+\.', '' -replace 'Desktop$', '').Trim()
+              if ([string]::IsNullOrWhiteSpace($cleanName)) { $cleanName = $pkgBase }
+              @{ label = $cleanName; desc = "Aplicación de Microsoft Store ($taskName)" }
+            }
+            $items.Add([PSCustomObject]@{
+              key           = "$pkg|$taskName"
+              label         = $uInfo.label
+              desc          = $uInfo.desc
+              enabled       = $enabled
+              source        = 'uwp'
+              sourceLabel   = 'App Store'
+              requiresAdmin = $false
+            })
+          } catch {}
+        }
+      }
+    }
+  } catch {}
+
   $sorted = @($items | Sort-Object @{E={$_.enabled};Descending=$true}, label)
   $activeCount = @($sorted | Where-Object { $_.enabled }).Count
-  return @{ ok=$true; message="Apps de inicio: $activeCount activas de $($sorted.Count)."; items=$sorted }
+  return @{ ok=$true; message="Apps de inicio: $activeCount activas de $($sorted.Count) (Registro, Carpetas y Store)."; items=$sorted }
 }
 
 function Invoke-ActionStartupToggle($body) {
-  $key = [string]$body.key; $enable = [bool]$body.enabled
-  $runProps = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
-  if (-not $runProps -or -not ($runProps.PSObject.Properties.Name -contains $key)) { return @{ ok=$false; message="No se encontró '$key'." } }
-  $approvedPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
-  if (-not (Test-Path $approvedPath)) { New-Item -Path $approvedPath -Force | Out-Null }
+  $key = [string]$body.key
+  $source = if ($body -and $body.source) { [string]$body.source } else { 'hkcu_run' }
+  $enable = [bool]$body.enabled
+  $displayLabel = if ($body -and $body.label) { [string]$body.label } else { $key }
   $bytes = if ($enable) { [byte[]]@(2,0,0,0,0,0,0,0,0,0,0,0) } else { [byte[]]@(3,0,0,0,0,0,0,0,0,0,0,0) }
-  Set-ItemProperty -Path $approvedPath -Name $key -Value $bytes -Type Binary
-  return @{ ok=$true; key=$key; enabled=$enable; message="Inicio automático $(if($enable){'activado'}else{'desactivado'}) para '$key'." }
+
+  if ($source -eq 'uwp') {
+    $parts = $key -split '\|', 2
+    if ($parts.Count -ne 2 -or [string]::IsNullOrWhiteSpace($parts[0]) -or [string]::IsNullOrWhiteSpace($parts[1])) {
+      return @{ ok=$false; message='Identificador de app Store inválido.' }
+    }
+    if ($parts[0] -match '[\\/]' -or $parts[1] -match '[\\/]') {
+      return @{ ok=$false; message='Ruta inválida.' }
+    }
+    $taskReg = "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\$($parts[0])\$($parts[1])"
+    if (-not (Test-Path -LiteralPath $taskReg)) { return @{ ok=$false; message="No se encontró la tarea de inicio para '$displayLabel'." } }
+    try {
+      $newState = if ($enable) { 2 } else { 1 }
+      Set-ItemProperty -LiteralPath $taskReg -Name 'State' -Value $newState -Type DWord
+      return @{ ok=$true; key=$key; source=$source; enabled=$enable; message="Inicio automático $(if($enable){'activado'}else{'desactivado'}) para '$displayLabel'." }
+    } catch { return @{ ok=$false; message="No se pudo cambiar el estado: $($_.Exception.Message)" } }
+  }
+
+  $approvedPath = switch ($source) {
+    'hkcu_run'      { 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' }
+    'hklm_run'      { 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' }
+    'hklm_run32'    { 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32' }
+    'folder_user'   { 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' }
+    'folder_common' { 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' }
+    default         { '' }
+  }
+  if (-not $approvedPath) { return @{ ok=$false; message="Origen de inicio desconocido: '$source'." } }
+
+  if ($approvedPath.StartsWith('HKLM:') -and -not $isAdmin) {
+    return @{ ok=$false; requiresAdmin=$true; message="Cambiar '$displayLabel' requiere activar el modo Admin (botón arriba)." }
+  }
+
+  try {
+    if (-not (Test-Path -LiteralPath $approvedPath)) { New-Item -Path $approvedPath -Force | Out-Null }
+    Set-ItemProperty -LiteralPath $approvedPath -Name $key -Value $bytes -Type Binary
+    return @{ ok=$true; key=$key; source=$source; enabled=$enable; message="Inicio automático $(if($enable){'activado'}else{'desactivado'}) para '$displayLabel'." }
+  } catch {
+    return @{ ok=$false; message="No se pudo cambiar el inicio de '$displayLabel': $($_.Exception.Message)" }
+  }
 }
 
 function Invoke-ActionClosableApps {

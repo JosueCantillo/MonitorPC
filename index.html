@@ -3442,22 +3442,25 @@
     }
 
     async function loadStartupModal(btn = null) {
-      $("startupModalBody").innerHTML = `<p class="subtitle">Consultando programas de inicio…</p>`;
+      $("startupModalBody").innerHTML = `<p class="subtitle">Consultando todas las fuentes de inicio de Windows…</p>`;
       const data = await runAction("startup-list", {}, btn, true);
       if (data && data.ok && Array.isArray(data.items)) {
         startupItems = data.items;
         $("startupModalSub").textContent = data.message || "Controla qué programas arrancan con Windows.";
         renderStartupModal();
+      } else {
+        $("startupModalBody").innerHTML = `<p class="subtitle">${escapeHtml((data && data.message) || "No se pudo leer la lista de inicio.")}</p>`;
       }
     }
 
-    window.toggleStartup = async (key, nextState, btn) => {
-      const data = await runAction("startup-toggle", { key, enabled: nextState }, btn);
+    window.toggleStartupIdx = async (idx, nextState, btn) => {
+      const item = (window._renderedStartupList || [])[idx];
+      if (!item) return;
+      const data = await runAction("startup-toggle", { key: item.key, source: item.source || "hkcu_run", enabled: nextState, label: item.label }, btn);
       if (data && data.ok) {
-        const item = startupItems.find((x) => x.key === key);
-        if (item) item.enabled = data.enabled;
+        item.enabled = data.enabled;
         const activeCount = startupItems.filter((x) => x.enabled).length;
-        $("startupModalSub").textContent = `Apps de inicio: ${activeCount} activas de ${startupItems.length} encontradas.`;
+        $("startupModalSub").textContent = `Apps de inicio: ${activeCount} activas de ${startupItems.length} encontradas (Registro, Carpetas y Store).`;
         renderStartupModal();
       }
     };
@@ -3466,24 +3469,32 @@
       let list = startupItems.slice();
       if (startupFilter === "on") list = list.filter((i) => i.enabled);
       else if (startupFilter === "off") list = list.filter((i) => !i.enabled);
-      if (startupSearch) list = list.filter((i) => i.label.toLowerCase().includes(startupSearch) || (i.desc && i.desc.toLowerCase().includes(startupSearch)));
+      if (startupSearch) {
+        list = list.filter((i) =>
+          i.label.toLowerCase().includes(startupSearch) ||
+          (i.desc && i.desc.toLowerCase().includes(startupSearch)) ||
+          (i.sourceLabel && i.sourceLabel.toLowerCase().includes(startupSearch))
+        );
+      }
 
       if (!list.length) {
         $("startupModalBody").innerHTML = `<p class="subtitle" style="padding:0.75rem 0;">No hay programas de inicio en esta vista.</p>`;
         return;
       }
 
-      $("startupModalBody").innerHTML = list.map((it) => {
-        const safeKey = it.key.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      window._renderedStartupList = list;
+      $("startupModalBody").innerHTML = list.map((it, idx) => {
         const cls = it.enabled ? "toggle-pill on" : "toggle-pill";
         const txt = it.enabled ? "Activo" : "Inactivo";
+        const srcTag = it.sourceLabel ? `<span class="disk-row-tag" style="margin-left:0.4rem;">${escapeHtml(it.sourceLabel)}</span>` : "";
+        const admTag = (it.requiresAdmin && !isAdmin) ? `<span class="admin-lock" style="margin-left:0.3rem;">Admin</span>` : "";
         return `
           <div class="startup-row">
             <div style="min-width:0; flex:1;">
-              <div class="proc-name" title="${it.key}">${it.label}</div>
-              <span class="proc-desc">${it.desc || ""}</span>
+              <div class="proc-name" title="${escapeHtml(it.key)}">${escapeHtml(it.label)}${srcTag}${admTag}</div>
+              <span class="proc-desc">${escapeHtml(it.desc || "")}</span>
             </div>
-            <button class="${cls}" type="button" onclick="toggleStartup('${safeKey}', ${!it.enabled}, this)">${txt}</button>
+            <button class="${cls}" type="button" onclick="toggleStartupIdx(${idx}, ${!it.enabled}, this)">${txt}</button>
           </div>`;
       }).join("");
     }

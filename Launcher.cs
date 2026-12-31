@@ -17,8 +17,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("MonitorPC")]
 [assembly: AssemblyDescription("Monitor, Optimizador y Modo Juego para Windows")]
 [assembly: AssemblyProduct("MonitorPC")]
-[assembly: AssemblyVersion("1.1.3.0")]
-[assembly: AssemblyFileVersion("1.1.3.0")]
+[assembly: AssemblyVersion("1.1.4.0")]
+[assembly: AssemblyFileVersion("1.1.4.0")]
 
 namespace MonitorPC {
   static class NativeMethods {
@@ -33,7 +33,7 @@ namespace MonitorPC {
   }
 
   static class Program {
-    public const string APP_VERSION = "1.1.3";
+    public const string APP_VERSION = "1.1.4";
     static string _runtimeDir = "";
 
     [STAThread]
