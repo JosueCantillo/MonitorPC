@@ -1380,6 +1380,154 @@
     .toast.warn { border-left-color: var(--warn); }
     .toast.err { border-left-color: var(--danger); }
 
+    /* Global Floating Progress HUD (visible above all modals & dashboard) */
+    @keyframes hudSpin { to { transform: rotate(360deg); } }
+    @keyframes hudIndet {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(310%); }
+    }
+
+    .busy-hud {
+      position: fixed;
+      top: 0.9rem;
+      left: 50%;
+      transform: translate(-50%, -14px);
+      width: min(460px, calc(100vw - 1.5rem));
+      background: var(--surface);
+      border: 1px solid var(--border-hover);
+      border-radius: 12px;
+      padding: 0.68rem 0.92rem 0.72rem;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+      z-index: 1280;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
+    }
+
+    .busy-hud.show { opacity: 1; transform: translate(-50%, 0); }
+    .busy-hud.ok { border-color: rgba(125, 166, 153, 0.65); }
+    .busy-hud.warn { border-color: rgba(199, 160, 93, 0.65); }
+    .busy-hud.err { border-color: rgba(201, 122, 122, 0.65); }
+
+    .busy-hud-top {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin-bottom: 0.46rem;
+    }
+
+    .hud-icon {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+
+    .hud-spinner {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      border: 2px solid var(--border-hover);
+      border-top-color: var(--accent);
+      animation: hudSpin 0.75s linear infinite;
+    }
+
+    .busy-hud-text {
+      flex: 1;
+      min-width: 0;
+      font-size: 0.8rem;
+      font-weight: 560;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .busy-hud-meta {
+      font-size: 0.72rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    .hud-bar-track {
+      height: 4px;
+      background: var(--track);
+      border-radius: 999px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .hud-bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.25s ease, background-color 0.2s ease;
+    }
+
+    .hud-bar-fill.indet {
+      width: 34% !important;
+      animation: hudIndet 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+
+    /* Inline button spinner when any button is processing */
+    .is-busy {
+      position: relative;
+      border-color: var(--accent) !important;
+    }
+
+    .is-busy::before {
+      content: "";
+      display: inline-block;
+      width: 11px;
+      height: 11px;
+      margin-right: 0.36rem;
+      border-radius: 50%;
+      border: 1.8px solid currentColor;
+      border-top-color: transparent;
+      vertical-align: -1px;
+      animation: hudSpin 0.7s linear infinite;
+    }
+
+    /* Inline modal progress banner (Limpieza, etc.) */
+    .modal-prog-banner {
+      display: none;
+      padding: 0.65rem 1.2rem 0.7rem;
+      background: var(--surface-alt);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .modal-prog-banner.show { display: block; }
+
+    .modal-prog-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.6rem;
+      font-size: 0.79rem;
+      margin-bottom: 0.4rem;
+    }
+
+    .modal-prog-head strong {
+      color: var(--text);
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.48rem;
+      min-width: 0;
+    }
+
+    .modal-prog-head span {
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+      font-size: 0.74rem;
+    }
+
     .grid-top > *,
     .grid-bottom > *,
     .card,
@@ -2060,6 +2208,16 @@
         <button class="btn-danger-sm" id="junkActionBtn" type="button" disabled>Limpiar seleccionadas (0)</button>
       </div>
 
+      <div class="modal-prog-banner" id="junkProgBanner">
+        <div class="modal-prog-head">
+          <strong id="junkProgLabel"><span class="hud-spinner"></span><span>Procesando…</span></strong>
+          <span id="junkProgMeta">0 %</span>
+        </div>
+        <div class="hud-bar-track">
+          <div class="hud-bar-fill" id="junkProgFill"></div>
+        </div>
+      </div>
+
       <div class="modal-body" id="junkModalBody">
         <p class="subtitle">Escaneando cachés y posibles restos de programas…</p>
       </div>
@@ -2278,6 +2436,18 @@
     </div>
   </div>
 
+  <!-- Global Floating Progress HUD (visible even over modals) -->
+  <div class="busy-hud" id="busyHud" role="status" aria-live="polite">
+    <div class="busy-hud-top">
+      <div class="hud-icon" id="busyHudIcon"><span class="hud-spinner"></span></div>
+      <div class="busy-hud-text" id="busyHudText">Procesando…</div>
+      <div class="busy-hud-meta" id="busyHudMeta">0.0 s</div>
+    </div>
+    <div class="hud-bar-track">
+      <div class="hud-bar-fill indet" id="busyHudBar"></div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
@@ -2428,23 +2598,88 @@
       }
     }
 
+    let hudTickTimer = null;
+    let hudHideTimer = null;
+    let hudStartMs = 0;
+    let hudManualActive = false;
+
+    function startBusyHud(text, pct = null) {
+      clearTimeout(hudHideTimer);
+      clearInterval(hudTickTimer);
+      hudStartMs = Date.now();
+      const hud = $("busyHud");
+      const bar = $("busyHudBar");
+      hud.className = "busy-hud show";
+      $("busyHudIcon").innerHTML = `<span class="hud-spinner"></span>`;
+      $("busyHudText").textContent = text || "Procesando…";
+      if (pct == null) {
+        bar.className = "hud-bar-fill indet";
+        bar.style.background = "var(--accent)";
+        $("busyHudMeta").textContent = "0.0 s";
+        hudTickTimer = setInterval(() => {
+          const sec = ((Date.now() - hudStartMs) / 1000).toFixed(1);
+          $("busyHudMeta").textContent = `${sec} s`;
+        }, 120);
+      } else {
+        bar.className = "hud-bar-fill";
+        bar.style.background = "var(--accent)";
+        bar.style.width = `${Math.max(4, Math.min(100, pct))}%`;
+        $("busyHudMeta").textContent = `${Math.round(pct)} %`;
+      }
+    }
+
+    function updateBusyHud(text, pct = null, metaTxt = null) {
+      if (text) $("busyHudText").textContent = text;
+      const bar = $("busyHudBar");
+      if (pct != null) {
+        clearInterval(hudTickTimer);
+        bar.className = "hud-bar-fill";
+        bar.style.width = `${Math.max(4, Math.min(100, pct))}%`;
+        $("busyHudMeta").textContent = metaTxt || `${Math.round(pct)} %`;
+      } else if (metaTxt) {
+        $("busyHudMeta").textContent = metaTxt;
+      }
+    }
+
+    function finishBusyHud(message, type = "ok") {
+      clearInterval(hudTickTimer);
+      clearTimeout(hudHideTimer);
+      const sec = ((Date.now() - hudStartMs) / 1000).toFixed(1);
+      const hud = $("busyHud");
+      const bar = $("busyHudBar");
+      hud.className = `busy-hud show ${type}`;
+      const sym = type === "ok" ? "✓" : (type === "warn" ? "!" : "✕");
+      const col = type === "ok" ? "var(--ok)" : (type === "warn" ? "var(--warn)" : "var(--danger)");
+      $("busyHudIcon").innerHTML = `<span style="color:${col};">${sym}</span>`;
+      $("busyHudText").textContent = message || "Completado.";
+      $("busyHudMeta").textContent = `${sec} s`;
+      bar.className = "hud-bar-fill";
+      bar.style.width = "100%";
+      bar.style.background = col;
+      hudHideTimer = setTimeout(() => {
+        hud.classList.remove("show");
+      }, 2800);
+    }
+
     async function runAction(endpoint, payload = {}, btn = null, silentToast = false) {
       if (!HAS_TOKEN) {
         showToast("Abre MonitorPC.exe para ejecutar acciones en el equipo.", "warn");
         return null;
       }
-      if (btn) btn.disabled = true;
+      if (btn) {
+        btn.disabled = true;
+        btn.classList.add("is-busy");
+      }
       const actionLabels = {
         "clean-temp": "Limpiando archivos temporales…",
-        "junk-scan": "Escaneando cachés seguras y posibles restos de apps…",
+        "junk-scan": "Escaneando cachés seguras y restos de apps…",
         "junk-clean-caches": "Limpiando cachés seleccionadas…",
         "junk-remove-leftovers": "Enviando restos seleccionados a la Papelera…",
         "installed-apps": "Leyendo programas instalados…",
         "uninstall-app": "Abriendo desinstalador oficial…",
         "game-library": "Cargando biblioteca de juegos…",
-        "game-add": "Selecciona el archivo .exe o acceso directo de tu juego…",
-        "game-running-apps": "Buscando juegos y aplicaciones abiertas…",
-        "game-add-from-proc": "Agregando juego desde app abierta…",
+        "game-running-apps": "Buscando juegos abiertos…",
+        "game-add-from-proc": "Agregando juego a tu biblioteca…",
         "game-remove-custom": "Eliminando juego personalizado…",
         "game-boost": "Optimizando el PC para jugar…",
         "game-restore": "Restaurando modo normal…",
@@ -2467,13 +2702,19 @@
         "restart-net": "Reiniciando adaptador de red…",
         "elevate": "Solicitando permisos de Administrador (UAC)…"
       };
-      setActionLog(actionLabels[endpoint] || "Ejecutando acción…", "busy");
+      const label = actionLabels[endpoint] || "Ejecutando acción…";
+      setActionLog(label, "busy");
+      const showHud = !hudManualActive && (!silentToast || endpoint === "junk-scan" || endpoint === "installed-apps" || endpoint === "game-library");
+      if (showHud) startBusyHud(label);
       try {
         const data = await apiSilent(endpoint, payload);
+        const statusType = data.ok ? "ok" : (data.requiresAdmin ? "warn" : "err");
+        const finalMsg = data.message || (data.ok ? "Completado." : "No se pudo completar.");
+        if (showHud) finishBusyHud(finalMsg, statusType);
         if (!silentToast) {
-          showToast(data.message || (data.ok ? "Completado." : "No se pudo completar."), data.ok ? "ok" : (data.requiresAdmin ? "warn" : "err"));
+          showToast(finalMsg, statusType);
         } else {
-          setActionLog(data.message || "Listo.", data.ok ? "ok" : "warn");
+          setActionLog(finalMsg, data.ok ? "ok" : "warn");
         }
         if (data.closeSelf) {
           setTimeout(() => window.close(), 350);
@@ -2482,10 +2723,15 @@
         }
         return data;
       } catch {
-        showToast("No se pudo conectar con el servicio local. Verifica que MonitorPC.exe esté abierto.", "err");
+        const errMsg = "No se pudo conectar con el servicio local. Verifica que MonitorPC.exe esté abierto.";
+        if (showHud) finishBusyHud(errMsg, "err");
+        showToast(errMsg, "err");
         return null;
       } finally {
-        if (btn) btn.disabled = false;
+        if (btn) {
+          btn.disabled = false;
+          btn.classList.remove("is-busy");
+        }
       }
     }
 
@@ -2589,10 +2835,49 @@
       renderJunkModal();
     }
 
+    function showJunkProgress(label, pct = null, meta = "") {
+      const b = $("junkProgBanner");
+      const fill = $("junkProgFill");
+      b.classList.add("show");
+      $("junkProgLabel").innerHTML = `<span class="hud-spinner"></span><span>${escapeHtml(label)}</span>`;
+      if (pct == null) {
+        fill.className = "hud-bar-fill indet";
+        fill.style.background = "var(--accent)";
+        $("junkProgMeta").textContent = meta || "Procesando…";
+      } else {
+        fill.className = "hud-bar-fill";
+        fill.style.background = "var(--accent)";
+        fill.style.width = `${Math.max(4, Math.min(100, pct))}%`;
+        $("junkProgMeta").textContent = meta || `${Math.round(pct)} %`;
+      }
+    }
+
+    function finishJunkProgress(label, ok = true) {
+      const b = $("junkProgBanner");
+      const fill = $("junkProgFill");
+      const col = ok ? "var(--ok)" : "var(--warn)";
+      b.classList.add("show");
+      $("junkProgLabel").innerHTML = `<span style="color:${col}; font-weight:700;">${ok ? "✓" : "!"}</span><span>${escapeHtml(label)}</span>`;
+      $("junkProgMeta").textContent = "100 %";
+      fill.className = "hud-bar-fill";
+      fill.style.width = "100%";
+      fill.style.background = col;
+      setTimeout(() => b.classList.remove("show"), 4200);
+    }
+
     async function loadJunkScan(btn = null) {
-      $("junkModalBody").innerHTML = `<p class="subtitle">Escaneando cachés seguras y comparando carpetas con tus programas y accesos directos…</p>`;
       $("junkActionBtn").disabled = true;
-      const data = await runAction("junk-scan", {}, btn, true);
+      $("junkRescanBtn").disabled = true;
+      $("junkModalBody").innerHTML = `
+        <div class="scan-progress">
+          <strong>Escaneando cachés y restos de programas…</strong>
+          <p>Midiendo temporales de Windows, cachés de GPU/navegadores y carpetas sin uso.</p>
+          <div class="hud-bar-track" style="max-width:420px; margin:0 auto;">
+            <div class="hud-bar-fill indet"></div>
+          </div>
+        </div>`;
+      const data = await runAction("junk-scan", {}, btn || $("junkRescanBtn"), true);
+      $("junkRescanBtn").disabled = false;
       if (data && data.ok) {
         junkData = data;
         selectedCaches = new Set(
@@ -2601,6 +2886,8 @@
         selectedLeftovers = new Set();
         $("junkModalSub").textContent = data.message;
         renderJunkModal();
+      } else {
+        $("junkModalBody").innerHTML = `<p class="subtitle">${escapeHtml((data && data.message) || "No se pudo completar el escaneo.")}</p>`;
       }
     }
 
@@ -2639,11 +2926,57 @@
     };
 
     $("junkActionBtn").addEventListener("click", async () => {
+      const btn = $("junkActionBtn");
       if (junkTab === "caches") {
         const ids = Array.from(selectedCaches);
         if (!ids.length) return;
-        const data = await runAction("junk-clean-caches", { ids }, $("junkActionBtn"));
-        if (data && data.ok) loadJunkScan();
+        const nameMap = new Map((junkData && junkData.caches ? junkData.caches : []).map((c) => [c.id, c.name]));
+        btn.disabled = true;
+        btn.classList.add("is-busy");
+        $("junkRescanBtn").disabled = true;
+        hudManualActive = true;
+        let totalFreedMB = 0;
+        let totalDeleted = 0;
+        let totalSkipped = 0;
+        let needAdmin = false;
+        startBusyHud(`Limpiando cachés (0/${ids.length})…`, 5);
+        try {
+          for (let i = 0; i < ids.length; i++) {
+            const id = ids[i];
+            const itemName = nameMap.get(id) || id;
+            const startPct = Math.round(((i + 0.15) / ids.length) * 100);
+            const stepMsg = `Borrando: ${itemName} (${i + 1}/${ids.length})`;
+            showJunkProgress(stepMsg, startPct, `${i + 1}/${ids.length} · ${startPct} %`);
+            updateBusyHud(stepMsg, startPct, `${i + 1}/${ids.length}`);
+            setActionLog(stepMsg, "busy");
+            const res = await apiSilent("junk-clean-caches", { ids: [id] });
+            if (res && res.ok) {
+              totalFreedMB += Number(res.freedMB || 0);
+              totalDeleted += Number(res.deletedCount || 0);
+              totalSkipped += Number(res.skippedCount || 0);
+              if (res.adminNeeded) needAdmin = true;
+            }
+            const donePct = Math.round(((i + 1) / ids.length) * 100);
+            const freedNow = totalFreedMB >= 1024 ? `${(totalFreedMB / 1024).toFixed(2)} GB` : `${totalFreedMB.toFixed(1)} MB`;
+            showJunkProgress(`Limpiado: ${itemName} · ${freedNow} liberados`, donePct, `${i + 1}/${ids.length} · ${donePct} %`);
+            updateBusyHud(`Liberados ${freedNow} (${i + 1}/${ids.length})`, donePct, `${donePct} %`);
+          }
+          const finalSz = totalFreedMB >= 1024 ? `${(totalFreedMB / 1024).toFixed(2)} GB` : `${totalFreedMB.toFixed(1)} MB`;
+          const extra = needAdmin ? " (Windows Update requiere modo Admin)" : "";
+          const summary = `Limpieza completada: ${finalSz} liberados (${totalDeleted} elementos${totalSkipped ? `, ${totalSkipped} en uso omitidos` : ""}).${extra}`;
+          finishJunkProgress(summary, true);
+          finishBusyHud(summary, "ok");
+          showToast(summary, "ok");
+        } catch {
+          finishJunkProgress("Error al limpiar algunas cachés.", false);
+          finishBusyHud("Error durante la limpieza.", "err");
+        } finally {
+          hudManualActive = false;
+          btn.disabled = false;
+          btn.classList.remove("is-busy");
+          $("junkRescanBtn").disabled = false;
+        }
+        await loadJunkScan();
       } else if (junkLeftView === "kept") {
         if (!keptLeftovers.size) return;
         if (!confirm(`¿Volver a mostrar todas las ${keptLeftovers.size} carpeta(s) conservadas en la lista de Restos?`)) return;
@@ -2656,8 +2989,48 @@
         if (!paths.length) return;
         const names = paths.map((p) => p.split("\\").pop()).join(", ");
         if (!confirm(`¿Enviar ${paths.length} carpeta(s) a la Papelera de reciclaje?\n${names}\n\n(Podrás restaurarlas desde la Papelera si alguna app las necesita.)`)) return;
-        const data = await runAction("junk-remove-leftovers", { paths }, $("junkActionBtn"));
-        if (data && data.ok) loadJunkScan();
+        btn.disabled = true;
+        btn.classList.add("is-busy");
+        $("junkRescanBtn").disabled = true;
+        hudManualActive = true;
+        let totalFreedMB = 0;
+        let movedTotal = 0;
+        startBusyHud(`Enviando a Papelera (0/${paths.length})…`, 5);
+        try {
+          for (let i = 0; i < paths.length; i++) {
+            const p = paths[i];
+            const folderName = p.split("\\").pop() || p;
+            const startPct = Math.round(((i + 0.15) / paths.length) * 100);
+            const stepMsg = `Enviando a Papelera: ${folderName} (${i + 1}/${paths.length})`;
+            showJunkProgress(stepMsg, startPct, `${i + 1}/${paths.length} · ${startPct} %`);
+            updateBusyHud(stepMsg, startPct, `${i + 1}/${paths.length}`);
+            setActionLog(stepMsg, "busy");
+            const res = await apiSilent("junk-remove-leftovers", { paths: [p] });
+            if (res && res.ok) {
+              totalFreedMB += Number(res.freedMB || 0);
+              movedTotal += Number(res.movedCount || 1);
+            }
+            const donePct = Math.round(((i + 1) / paths.length) * 100);
+            showJunkProgress(`Enviada: ${folderName}`, donePct, `${i + 1}/${paths.length} · ${donePct} %`);
+            updateBusyHud(`Enviadas ${movedTotal}/${paths.length} carpetas`, donePct, `${donePct} %`);
+          }
+          const finalSz = totalFreedMB >= 1024 ? `${(totalFreedMB / 1024).toFixed(2)} GB` : `${totalFreedMB.toFixed(1)} MB`;
+          const summary = movedTotal > 0
+            ? `Enviadas ${movedTotal} carpeta(s) a la Papelera (~${finalSz}).`
+            : "No se pudieron mover las carpetas seleccionadas.";
+          finishJunkProgress(summary, movedTotal > 0);
+          finishBusyHud(summary, movedTotal > 0 ? "ok" : "warn");
+          showToast(summary, movedTotal > 0 ? "ok" : "warn");
+        } catch {
+          finishJunkProgress("Error moviendo carpetas a la Papelera.", false);
+          finishBusyHud("Error moviendo restos.", "err");
+        } finally {
+          hudManualActive = false;
+          btn.disabled = false;
+          btn.classList.remove("is-busy");
+          $("junkRescanBtn").disabled = false;
+        }
+        await loadJunkScan();
       }
     });
 
@@ -4177,10 +4550,12 @@
         return;
       }
       refreshingAll = true;
+      hudManualActive = true;
       const btn = $("refreshAllBtn");
       btn.disabled = true;
       btn.classList.add("is-refreshing");
       setActionLog("Recargando hardware, métricas, red y programas…", "busy");
+      startBusyHud("Reiniciando cachés del sistema…", 20);
       try {
         if (paused) {
           paused = false;
@@ -4191,15 +4566,20 @@
           location.reload();
           return;
         }
+        updateBusyHud("Leyendo hardware y unidades…", 50, "50 %");
         await loadHardwareSpecs();
-        await poll();
+        updateBusyHud("Actualizando métricas en vivo…", 75, "75 %");
+        await poll(true);
         if (typeof loadInstalledApps === "function") {
+          updateBusyHud("Actualizando lista de programas…", 90, "90 %");
           await loadInstalledApps(null, true);
         }
+        finishBusyHud("Monitor actualizado por completo.", "ok");
         showToast("Monitor actualizado — hardware, métricas, red y programas recargados.", "ok");
       } catch {
         location.reload();
       } finally {
+        hudManualActive = false;
         refreshingAll = false;
         btn.disabled = false;
         btn.classList.remove("is-refreshing");

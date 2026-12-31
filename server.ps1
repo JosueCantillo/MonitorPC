@@ -3,7 +3,7 @@
   [string]$HtmlPath = '',
   [string]$ExePath = '',
   [string]$HelpersDll = '',
-  [string]$AppVersion = '1.1.2',
+  [string]$AppVersion = '1.1.3',
   [switch]$NoBrowser,
   [switch]$ManagedByLauncher
 )
@@ -848,7 +848,7 @@ function Invoke-ActionJunkCleanCaches($body) {
   $freedMB = [math]::Round($freedBytes / 1MB, 1)
   $freedTxt = if ($freedMB -ge 1024) { "$([math]::Round($freedMB/1024.0,2)) GB" } else { "$freedMB MB" }
   $extra = if ($adminNeeded) { " (Windows Update requiere modo Admin)." } else { "" }
-  return @{ ok=$true; freedMB=$freedMB; message="Limpieza completada: $freedTxt liberados ($deletedCount elementos; $skippedCount en uso omitidos).$extra" }
+  return @{ ok=$true; freedMB=$freedMB; deletedCount=$deletedCount; skippedCount=$skippedCount; adminNeeded=$adminNeeded; message="Limpieza completada: $freedTxt liberados ($deletedCount elementos; $skippedCount en uso omitidos).$extra" }
 }
 
 function Invoke-ActionJunkRemoveLeftovers($body) {
@@ -873,7 +873,7 @@ function Invoke-ActionJunkRemoveLeftovers($body) {
   }
   $freedMB = [math]::Round($freedBytes / 1MB, 1)
   $freedTxt = if ($freedMB -ge 1024) { "$([math]::Round($freedMB/1024.0,2)) GB" } else { "$freedMB MB" }
-  return @{ ok=($movedCount -gt 0); message=if ($movedCount -gt 0) { "Enviadas $movedCount carpeta(s) a la Papelera (~$freedTxt)." } else { "No se pudieron mover las carpetas seleccionadas." } }
+  return @{ ok=($movedCount -gt 0); freedMB=$freedMB; movedCount=$movedCount; failedCount=$failedCount; message=if ($movedCount -gt 0) { "Enviadas $movedCount carpeta(s) a la Papelera (~$freedTxt)." } else { "No se pudieron mover las carpetas seleccionadas." } }
 }
 
 function Invoke-ActionOpenFolder($body) {
