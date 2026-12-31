@@ -1,9 +1,9 @@
-param(
+﻿param(
   [int]$Port = 8765,
   [string]$HtmlPath = '',
   [string]$ExePath = '',
   [string]$HelpersDll = '',
-  [string]$AppVersion = '1.0.8',
+  [string]$AppVersion = '1.1.0',
   [switch]$NoBrowser,
   [switch]$ManagedByLauncher
 )
@@ -510,6 +510,8 @@ function Get-LiveMetricsJson {
   Sync-BatteryHealthFromCache
   if (-not $script:batteryRefreshStarted) { Start-BatteryHealthBackgroundRefresh }
   $cpuPct = [FastMetrics]::GetCpuPercent()
+  $gpuPct = [FastMetrics]::GetGpuPercent()
+  $gpuAvail = [FastMetrics]::IsGpuAvailable()
   $diskActivePct = [FastMetrics]::GetDiskActivePercent()
 
   $totalRamGB = [math]::Round($computerInfo.TotalPhysicalMemory / 1GB, 2)
@@ -568,10 +570,12 @@ function Get-LiveMetricsJson {
       }
     }
     if (-not $grouped.ContainsKey($pname)) {
-      $grouped[$pname] = @{ count = 0; bytes = [int64]0; cpu = 0.0; sample = $p }
+      $grouped[$pname] = @{ count = 0; bytes = [int64]0; cpu = 0.0; gpu = 0.0; sample = $p }
     }
     $g = $grouped[$pname]
     $g.count++; $g.bytes += $p.WorkingSet64; $g.cpu += $deltaCpuPct
+    $pGpu = [FastMetrics]::GetProcessGpuPercent($p.Id)
+    if ($pGpu -gt 0) { $g.gpu += $pGpu }
   }
   $script:lastProcCpu = $newCpuMap
   $script:lastProcTime.Restart()
@@ -583,6 +587,7 @@ function Get-LiveMetricsJson {
         count  = $kv.Value.count
         ramMB  = [math]::Round($kv.Value.bytes / 1MB, 1)
         cpuPct = [math]::Round([math]::Min(100, $kv.Value.cpu), 1)
+        gpuPct = [math]::Round([math]::Min(100, $kv.Value.gpu), 1)
         sample = $kv.Value.sample
       }
     }
@@ -597,6 +602,7 @@ function Get-LiveMetricsJson {
         count   = $it.count
         ramMB   = $it.ramMB
         cpuPct  = $it.cpuPct
+        gpuPct  = $it.gpuPct
         canKill = [bool]$meta.canKill
         desc    = $meta.desc
       }
@@ -605,6 +611,7 @@ function Get-LiveMetricsJson {
 
   $topRam = & $enrich ($rawProcs | Sort-Object ramMB -Descending | Select-Object -First 12)
   $topCpu = & $enrich ($rawProcs | Sort-Object cpuPct -Descending | Select-Object -First 12)
+  $topGpu = & $enrich ($rawProcs | Sort-Object @{E={$_.gpuPct};Descending=$true}, @{E={$_.ramMB};Descending=$true} | Select-Object -First 12)
   $uptimeSec = [PowerOverlayApi]::GetUptimeSeconds()
 
   $payload = [ordered]@{
@@ -615,6 +622,7 @@ function Get-LiveMetricsJson {
     gameModeActive = [bool]$script:gameModeActive
     gameModeGame   = $script:gameModeActiveGame
     cpu            = [ordered]@{ pct = $cpuPct }
+    gpu            = [ordered]@{ pct = $gpuPct; available = [bool]$gpuAvail }
     ram            = [ordered]@{ totalGB = $totalRamGB; usedGB = $usedRamGB; freeGB = $freeRamGB; pct = $ramPct }
     disk           = [ordered]@{ letter = "${sysDriveLetter}:"; totalGB = $diskTotalGB; usedGB = $diskUsedGB; freeGB = $diskFreeGB; pct = $diskPct; activePct = $diskActivePct }
     network        = [ordered]@{
@@ -640,6 +648,7 @@ function Get-LiveMetricsJson {
     system         = [ordered]@{ uptimeSec = $uptimeSec; processes = $procCount }
     topProcesses    = $topRam
     topProcessesCpu = $topCpu
+    topProcessesGpu = $topGpu
   }
   return ($payload | ConvertTo-Json -Depth 4 -Compress)
 }
@@ -1041,7 +1050,9 @@ function Get-UserAssistUsageMap {
       if ($p.Name -match '^PS') { continue }
       $val = $p.Value
       if (-not ($val -is [byte[]] -and $val.Length -ge 68)) { continue }
-      $dec = (Decode-Rot13 $p.Name).ToLower()
+      $decRaw = Decode-Rot13 $p.Name
+      if ([string]::IsNullOrWhiteSpace($decRaw)) { continue }
+      $dec = $decRaw.ToLower()
       $runs = [BitConverter]::ToInt32($val, 4)
       $ft = [BitConverter]::ToInt64($val, 60)
       $dt = if ($ft -gt 0) { try { [DateTime]::FromFileTime($ft) } catch { $null } } else { $null }
@@ -1109,9 +1120,12 @@ function Invoke-ActionInstalledApps($body) {
     try {
       $cItem = Get-Item -LiteralPath $script:appsCachePath -ErrorAction SilentlyContinue
       if ($cItem -and ((Get-Date) - $cItem.LastWriteTime).TotalHours -lt 2) {
-        $cached = [System.IO.File]::ReadAllText($script:appsCachePath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-        if ($cached -and $cached.apps) {
-          return @{ ok=$true; apps=@($cached.apps); cached=$true; message="$($cached.apps.Count) programas instalados." }
+        $rawCache = [System.IO.File]::ReadAllText($script:appsCachePath, [System.Text.Encoding]::UTF8)
+        if ($rawCache -and $rawCache -notmatch 'Ã|Â') {
+          $cached = $rawCache | ConvertFrom-Json
+          if ($cached -and $cached.apps) {
+            return @{ ok=$true; apps=@($cached.apps); cached=$true; message="$($cached.apps.Count) programas instalados." }
+          }
         }
       }
     } catch {}
@@ -1129,22 +1143,29 @@ function Invoke-ActionInstalledApps($body) {
 
   # Include real Steam LastPlayed dates so Steam games report accurate usage!
   $steamDates = @{}
-  foreach ($g in (Get-DiscoveredGames)) {
-    if ($g.platform -eq 'Steam' -and $g.lastUnix -gt 0) {
-      try { $steamDates[($g.name -replace '[™®©]','').ToLower().Trim()] = [DateTimeOffset]::FromUnixTimeSeconds($g.lastUnix).LocalDateTime } catch {}
+  try {
+    foreach ($g in @(Get-DiscoveredGames)) {
+      if ($g -and $g.platform -eq 'Steam' -and $g.lastUnix -gt 0 -and $g.name) {
+        try { $steamDates[([string]$g.name -replace '[™®©]','').ToLower().Trim()] = [DateTimeOffset]::FromUnixTimeSeconds($g.lastUnix).LocalDateTime } catch {}
+      }
     }
-  }
+  } catch {}
 
-  $uaMap = Get-UserAssistUsageMap
+  $uaMap = @{}
+  try { $uaMap = Get-UserAssistUsageMap } catch {}
+
   $runningNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-  Get-Process -ErrorAction SilentlyContinue | ForEach-Object { [void]$runningNames.Add($_.ProcessName.ToLower()) }
+  Get-Process -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($_.ProcessName) { [void]$runningNames.Add(([string]$_.ProcessName).ToLower()) }
+  }
 
   $recentAppData = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
   $cutoffRecent = (Get-Date).AddDays(-14)
   foreach ($ad in @((Join-Path $env:USERPROFILE 'AppData\Local'), (Join-Path $env:USERPROFILE 'AppData\Roaming'))) {
     if (Test-Path -LiteralPath $ad) {
       Get-ChildItem -LiteralPath $ad -Directory -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $cutoffRecent } | ForEach-Object {
-        $n = $_.Name.ToLower().TrimStart('.'); [void]$recentAppData.Add($n)
+        if (-not $_.Name) { return }
+        $n = ([string]$_.Name).ToLower().TrimStart('.'); [void]$recentAppData.Add($n)
         foreach ($w in ($n -split '[^a-z0-9]+')) { if ($w.Length -ge 4) { [void]$recentAppData.Add($w) } }
       }
     }
@@ -1153,54 +1174,70 @@ function Invoke-ActionInstalledApps($body) {
   $seen = @{}; $apps = @(); $now = Get-Date
   foreach ($rp in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*')) {
     Get-ItemProperty $rp -ErrorAction SilentlyContinue | ForEach-Object {
-      if (-not $_.DisplayName -or $_.SystemComponent -eq 1 -or $_.ReleaseType -match 'Update|Hotfix|Security Update' -or [string]::IsNullOrWhiteSpace([string]$_.UninstallString)) { return }
-      $name = ([string]$_.DisplayName).Trim()
-      if ($seen.ContainsKey($name.ToLower())) { return }
-      $seen[$name.ToLower()] = $true
-      $pub = ([string]$_.Publisher).Trim(); $ver = ([string]$_.DisplayVersion).Trim()
-      $regSizeMB = if ($_.EstimatedSize) { [math]::Round([double]$_.EstimatedSize / 1024.0, 1) } else { 0 }
-      $sizeMB = Get-RealAppSizeMB $name ([string]$_.InstallLocation) ([string]$_.DisplayIcon) $regSizeMB
-      $rawDate = ([string]$_.InstallDate).Trim(); $normDate = ''
-      if ($rawDate -match '^(\d{4})(\d{2})(\d{2})$') { $normDate = "$($Matches[1])-$($Matches[2])-$($Matches[3])" }
-      elseif ($rawDate -match '^(\d{1,2})/(\d{1,2})/(\d{4})$') { $normDate = "$($Matches[3])-$($Matches[1].PadLeft(2,'0'))-$($Matches[2].PadLeft(2,'0'))" }
+      try {
+        if (-not $_.DisplayName -or $_.SystemComponent -eq 1 -or $_.ReleaseType -match 'Update|Hotfix|Security Update' -or [string]::IsNullOrWhiteSpace([string]$_.UninstallString)) { return }
+        $name = ([string]$_.DisplayName).Trim()
+        if ([string]::IsNullOrWhiteSpace($name)) { return }
+        $nameKey = $name.ToLower()
+        if ($seen.ContainsKey($nameKey)) { return }
+        $seen[$nameKey] = $true
+        $pub = ([string]$_.Publisher).Trim(); $ver = ([string]$_.DisplayVersion).Trim()
+        $regSizeMB = 0
+        if ($_.EstimatedSize) { try { $regSizeMB = [math]::Round([double]$_.EstimatedSize / 1024.0, 1) } catch {} }
+        $sizeMB = Get-RealAppSizeMB $name ([string]$_.InstallLocation) ([string]$_.DisplayIcon) $regSizeMB
+        $rawDate = ([string]$_.InstallDate).Trim(); $normDate = ''
+        if ($rawDate -match '^(\d{4})(\d{2})(\d{2})$') { $normDate = "$($Matches[1])-$($Matches[2])-$($Matches[3])" }
+        elseif ($rawDate -match '^(\d{1,2})/(\d{1,2})/(\d{4})$') { $normDate = "$($Matches[3])-$($Matches[1].PadLeft(2,'0'))-$($Matches[2].PadLeft(2,'0'))" }
 
-      $isProt = ($name -match '^(Microsoft Visual C\+\+|Microsoft \.NET|Microsoft Windows|Windows Software|Microsoft Edge|Microsoft Update|AMD |NVIDIA |Realtek|ELAN|Synaptics|HP System|HP Support|DTS )') -or ($pub -match '^(ELAN Microelectronics|Realtek Semiconductor)')
-      $protInfo = if ($isProt) { Get-ProtectedAppDetails $name $pub $startupKeys $approvedMap } else { @{ desc=''; startupKey=$null; startupEnabled=$null } }
+        $isProt = ($name -match '^(Microsoft Visual C\+\+|Microsoft \.NET|Microsoft Windows|Windows Software|Microsoft Edge|Microsoft Update|AMD |NVIDIA |Realtek|ELAN|Synaptics|HP System|HP Support|DTS )') -or ($pub -match '^(ELAN Microelectronics|Realtek Semiconductor)')
+        $protInfo = if ($isProt) { Get-ProtectedAppDetails $name $pub $startupKeys $approvedMap } else { @{ desc=''; startupKey=$null; startupEnabled=$null } }
 
-      $matchTokens = New-Object System.Collections.Generic.List[string]
-      foreach ($w in ($name.ToLower() -split '[^a-z0-9]+')) {
-        if ($w.Length -ge 4 -and $w -notin @('adobe','microsoft','google','games','studio','client','launcher','software','update','edition','windows','64bit','32bit','2020','2021','2022','2023','2024','2025','2026')) { $matchTokens.Add($w) }
-      }
-      $iconPath = ([string]$_.DisplayIcon).Trim().Trim('"') -replace ',\d+$',''
-      if ($iconPath -match '\.exe$') { $ie = [System.IO.Path]::GetFileNameWithoutExtension($iconPath).ToLower(); if ($ie.Length -ge 3) { $matchTokens.Add($ie) } }
-      if ($_.InstallLocation) { $ll = (Split-Path -Leaf ([string]$_.InstallLocation).TrimEnd('\')).ToLower(); if ($ll.Length -ge 4) { $matchTokens.Add($ll) } }
-
-      $isRunningNow = $false; foreach ($t in $matchTokens) { if ($runningNames.Contains($t)) { $isRunningNow = $true; break } }
-      $bestLastRun = $null; $totalRuns = 0
-      $cleanKey = ($name -replace '[™®©]','').ToLower().Trim()
-      if ($steamDates.ContainsKey($cleanKey)) { $bestLastRun = $steamDates[$cleanKey] }
-      foreach ($t in ($matchTokens | Select-Object -Unique)) {
-        if ($uaMap.ContainsKey($t)) {
-          $totalRuns += $uaMap[$t].runs
-          if ($null -eq $bestLastRun -or $uaMap[$t].lastRun -gt $bestLastRun) { $bestLastRun = $uaMap[$t].lastRun }
+        $matchTokens = New-Object System.Collections.Generic.List[string]
+        foreach ($w in ($nameKey -split '[^a-z0-9]+')) {
+          if ($w.Length -ge 4 -and $w -notin @('adobe','microsoft','google','games','studio','client','launcher','software','update','edition','windows','64bit','32bit','2020','2021','2022','2023','2024','2025','2026')) { $matchTokens.Add($w) }
         }
-      }
-      $hasRecentData = $false; foreach ($t in $matchTokens) { if ($recentAppData.Contains($t)) { $hasRecentData = $true; break } }
+        $iconPath = ([string]$_.DisplayIcon).Trim().Trim('"') -replace ',\d+$',''
+        if ($iconPath -match '\.exe$') {
+          try {
+            $ieRaw = [System.IO.Path]::GetFileNameWithoutExtension($iconPath)
+            if (-not [string]::IsNullOrWhiteSpace($ieRaw) -and $ieRaw.Length -ge 3) { $matchTokens.Add($ieRaw.ToLower()) }
+          } catch {}
+        }
+        $instLocClean = ([string]$_.InstallLocation).Trim().Trim('"').TrimEnd('\')
+        if (-not [string]::IsNullOrWhiteSpace($instLocClean) -and $instLocClean.Length -gt 2) {
+          try {
+            $llRaw = Split-Path -Leaf $instLocClean -ErrorAction SilentlyContinue
+            if (-not [string]::IsNullOrWhiteSpace($llRaw) -and $llRaw.Length -ge 4) { $matchTokens.Add($llRaw.ToLower()) }
+          } catch {}
+        }
 
-      $daysSinceUsed = 999; $usageLabel = 'Sin uso registrado'; $isLowUse = $false
-      if ($isRunningNow) { $daysSinceUsed = 0; $usageLabel = 'En uso ahora' }
-      elseif ($null -ne $bestLastRun) {
-        $daysSinceUsed = [int][math]::Floor(($now - $bestLastRun).TotalDays)
-        if ($daysSinceUsed -le 14) { $usageLabel = if ($daysSinceUsed -eq 0) { 'Usado hoy' } else { "Usado hace $daysSinceUsed d" } }
-        else { $usageLabel = "Último uso hace $daysSinceUsed d"; $isLowUse = $true }
-      } elseif ($hasRecentData) { $daysSinceUsed = 7; $usageLabel = 'Actividad reciente' }
-      else { $usageLabel = if ($normDate) { "Sin uso registrado · inst. $normDate" } else { 'Sin uso registrado' }; $isLowUse = $true }
+        $isRunningNow = $false; foreach ($t in $matchTokens) { if ($runningNames.Contains($t)) { $isRunningNow = $true; break } }
+        $bestLastRun = $null; $totalRuns = 0
+        $cleanKey = ($name -replace '[™®©]','').ToLower().Trim()
+        if ($steamDates.ContainsKey($cleanKey)) { $bestLastRun = $steamDates[$cleanKey] }
+        foreach ($t in ($matchTokens | Select-Object -Unique)) {
+          if ($uaMap.ContainsKey($t)) {
+            $totalRuns += $uaMap[$t].runs
+            if ($null -eq $bestLastRun -or $uaMap[$t].lastRun -gt $bestLastRun) { $bestLastRun = $uaMap[$t].lastRun }
+          }
+        }
+        $hasRecentData = $false; foreach ($t in $matchTokens) { if ($recentAppData.Contains($t)) { $hasRecentData = $true; break } }
 
-      $apps += [PSCustomObject]@{
-        id=[System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($_.PSPath)); name=$name; publisher=$pub; version=$ver; installDate=$normDate;
-        sizeMB=$sizeMB; sizeGB=[math]::Round($sizeMB/1024.0,2); isProtected=[bool]$isProt; infoDesc=$protInfo.desc; startupKey=$protInfo.startupKey;
-        startupEnabled=$protInfo.startupEnabled; daysSinceUsed=$daysSinceUsed; usageLabel=$usageLabel; isLowUse=[bool]($isLowUse -and -not $isProt)
-      }
+        $daysSinceUsed = 999; $usageLabel = 'Sin uso registrado'; $isLowUse = $false
+        if ($isRunningNow) { $daysSinceUsed = 0; $usageLabel = 'En uso ahora' }
+        elseif ($null -ne $bestLastRun) {
+          $daysSinceUsed = [int][math]::Floor(($now - $bestLastRun).TotalDays)
+          if ($daysSinceUsed -le 14) { $usageLabel = if ($daysSinceUsed -eq 0) { 'Usado hoy' } else { "Usado hace $daysSinceUsed d" } }
+          else { $usageLabel = "Último uso hace $daysSinceUsed d"; $isLowUse = $true }
+        } elseif ($hasRecentData) { $daysSinceUsed = 7; $usageLabel = 'Actividad reciente' }
+        else { $usageLabel = if ($normDate) { "Sin uso registrado · inst. $normDate" } else { 'Sin uso registrado' }; $isLowUse = $true }
+
+        $apps += [PSCustomObject]@{
+          id=[System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes([string]$_.PSPath)); name=$name; publisher=$pub; version=$ver; installDate=$normDate;
+          sizeMB=$sizeMB; sizeGB=[math]::Round($sizeMB/1024.0,2); isProtected=[bool]$isProt; infoDesc=$protInfo.desc; startupKey=$protInfo.startupKey;
+          startupEnabled=$protInfo.startupEnabled; daysSinceUsed=$daysSinceUsed; usageLabel=$usageLabel; isLowUse=[bool]($isLowUse -and -not $isProt)
+        }
+      } catch {}
     }
   }
   $sorted = @($apps | Sort-Object @{E={$_.sizeMB};Descending=$true}, name)
@@ -1246,114 +1283,240 @@ function Get-DiscoveredGames {
   $games = @(); $map = @{}; $seenNames = @{}
 
   # 1. Steam (dynamic from Registry + libraryfolders.vdf)
-  $steamRoot = Get-SteamRootPath
-  if ($steamRoot) {
-    $libCache = Join-Path $steamRoot 'appcache\librarycache'
-    $steamRoots = New-Object System.Collections.Generic.List[string]
-    if (Test-Path -LiteralPath (Join-Path $steamRoot 'steamapps')) { $steamRoots.Add((Join-Path $steamRoot 'steamapps')) }
-    $vdfPath = Join-Path $steamRoot 'steamapps\libraryfolders.vdf'
-    if (Test-Path -LiteralPath $vdfPath) {
-      $vdf = [System.IO.File]::ReadAllText($vdfPath, [System.Text.Encoding]::UTF8)
-      foreach ($m in [regex]::Matches($vdf, '"path"\s+"([^"]+)"')) {
-        $sa = Join-Path ($m.Groups[1].Value -replace '\\\\','\') 'steamapps'
-        if ((Test-Path -LiteralPath $sa) -and -not ($steamRoots -contains $sa)) { $steamRoots.Add($sa) }
-      }
-    }
-    foreach ($steamApps in $steamRoots) {
-      Get-ChildItem -LiteralPath $steamApps -Filter 'appmanifest_*.acf' -ErrorAction SilentlyContinue | ForEach-Object {
-        $raw = [System.IO.File]::ReadAllText($_.FullName, [System.Text.Encoding]::UTF8)
-        $appid = if ($raw -match '"appid"\s+"(\d+)"') { $Matches[1] } else { '' }
-        $name = if ($raw -match '"name"\s+"([^"]+)"') { $Matches[1] } else { '' }
-        $installDir = if ($raw -match '"installdir"\s+"([^"]+)"') { $Matches[1] } else { '' }
-        $sizeBytes = if ($raw -match '"SizeOnDisk"\s+"(\d+)"') { [int64]$Matches[1] } else { 0 }
-        $lastUnix = if ($raw -match '"LastPlayed"\s+"(\d+)"') { [int64]$Matches[1] } else { 0 }
-        if (-not $name -or $name -match 'Wallpaper Engine|Proton|Steamworks|Redistributable|Steam Linux') { return }
-        $coverPath = ''
-        if ($appid -and (Test-Path -LiteralPath $libCache)) {
-          foreach ($c in @((Join-Path $libCache "${appid}_library_600x900.jpg"),(Join-Path $libCache "${appid}\library_600x900.jpg"),(Join-Path $libCache "${appid}\library_capsule.jpg"),(Join-Path $libCache "${appid}_header.jpg"),(Join-Path $libCache "${appid}\library_header.jpg"),(Join-Path $libCache "${appid}\header.jpg"))) {
-            if (Test-Path -LiteralPath $c) { $coverPath = $c; break }
-          }
-          if (-not $coverPath -and (Test-Path -LiteralPath (Join-Path $libCache $appid))) {
-            $found = Get-ChildItem -LiteralPath (Join-Path $libCache $appid) -Filter '*.jpg' -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '600x900|library_capsule|library_header|header' } | Sort-Object @{E={if($_.Name -match '600x900|capsule'){0}else{1}}} | Select-Object -First 1
-            if ($found) { $coverPath = $found.FullName }
-          }
+  try {
+    $steamRoot = Get-SteamRootPath
+    if ($steamRoot) {
+      $libCache = Join-Path $steamRoot 'appcache\librarycache'
+      $steamRoots = New-Object System.Collections.Generic.List[string]
+      if (Test-Path -LiteralPath (Join-Path $steamRoot 'steamapps')) { $steamRoots.Add((Join-Path $steamRoot 'steamapps')) }
+      $vdfPath = Join-Path $steamRoot 'steamapps\libraryfolders.vdf'
+      if (Test-Path -LiteralPath $vdfPath) {
+        $vdf = [System.IO.File]::ReadAllText($vdfPath, [System.Text.Encoding]::UTF8)
+        foreach ($m in [regex]::Matches($vdf, '"path"\s+"([^"]+)"')) {
+          try {
+            $sa = Join-Path ($m.Groups[1].Value -replace '\\\\','\') 'steamapps'
+            if ((Test-Path -LiteralPath $sa) -and -not ($steamRoots -contains $sa)) { $steamRoots.Add($sa) }
+          } catch {}
         }
-        $lastDate = ''; if ($lastUnix -gt 0) { try { $lastDate = [DateTimeOffset]::FromUnixTimeSeconds($lastUnix).LocalDateTime.ToString('yyyy-MM-dd') } catch {} }
-        $id = "steam_$appid"
-        $obj = [PSCustomObject]@{ id=$id; name=$name; platform='Steam'; sizeGB=[math]::Round($sizeBytes/1GB,2); lastPlayed=$lastDate; lastUnix=$lastUnix; hasCover=(-not [string]::IsNullOrWhiteSpace($coverPath)); coverPath=$coverPath; launchType='steam'; launchArg="steam://rungameid/$appid"; installDir=if($installDir){Join-Path (Join-Path $steamApps 'common') $installDir}else{''}; procHint=''; isCustom=$false; accent='#6f96a6' }
-        $games += $obj; $map[$id] = $obj; $seenNames[$name.ToLower()] = $true
+      }
+      foreach ($steamApps in $steamRoots) {
+        Get-ChildItem -LiteralPath $steamApps -Filter 'appmanifest_*.acf' -ErrorAction SilentlyContinue | ForEach-Object {
+          try {
+            $raw = [System.IO.File]::ReadAllText($_.FullName, [System.Text.Encoding]::UTF8)
+            $appid = if ($raw -match '"appid"\s+"(\d+)"') { $Matches[1] } else { '' }
+            $name = if ($raw -match '"name"\s+"([^"]+)"') { ([string]$Matches[1]).Trim() } else { '' }
+            $installDir = if ($raw -match '"installdir"\s+"([^"]+)"') { $Matches[1] } else { '' }
+            $sizeBytes = if ($raw -match '"SizeOnDisk"\s+"(\d+)"') { [int64]$Matches[1] } else { 0 }
+            $lastUnix = if ($raw -match '"LastPlayed"\s+"(\d+)"') { [int64]$Matches[1] } else { 0 }
+            if ([string]::IsNullOrWhiteSpace($name) -or $name -match 'Wallpaper Engine|Proton|Steamworks|Redistributable|Steam Linux') { return }
+            $coverPath = ''
+            if ($appid -and (Test-Path -LiteralPath $libCache)) {
+              foreach ($c in @((Join-Path $libCache "${appid}_library_600x900.jpg"),(Join-Path $libCache "${appid}\library_600x900.jpg"),(Join-Path $libCache "${appid}\library_capsule.jpg"),(Join-Path $libCache "${appid}_header.jpg"),(Join-Path $libCache "${appid}\library_header.jpg"),(Join-Path $libCache "${appid}\header.jpg"))) {
+                if (Test-Path -LiteralPath $c) { $coverPath = $c; break }
+              }
+              if (-not $coverPath -and (Test-Path -LiteralPath (Join-Path $libCache $appid))) {
+                $found = Get-ChildItem -LiteralPath (Join-Path $libCache $appid) -Filter '*.jpg' -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '600x900|library_capsule|library_header|header' } | Sort-Object @{E={if($_.Name -match '600x900|capsule'){0}else{1}}} | Select-Object -First 1
+                if ($found) { $coverPath = $found.FullName }
+              }
+            }
+            $lastDate = ''; if ($lastUnix -gt 0) { try { $lastDate = [DateTimeOffset]::FromUnixTimeSeconds($lastUnix).LocalDateTime.ToString('yyyy-MM-dd') } catch {} }
+            $id = "steam_$appid"
+            $obj = [PSCustomObject]@{ id=$id; name=$name; platform='Steam'; sizeGB=[math]::Round($sizeBytes/1GB,2); lastPlayed=$lastDate; lastUnix=$lastUnix; hasCover=(-not [string]::IsNullOrWhiteSpace($coverPath)); coverPath=$coverPath; launchType='steam'; launchArg="steam://rungameid/$appid"; installDir=if($installDir){Join-Path (Join-Path $steamApps 'common') $installDir}else{''}; procHint=''; isCustom=$false; accent='#6f96a6' }
+            $games += $obj; $map[$id] = $obj; $seenNames[$name.ToLower()] = $true
+          } catch {}
+        }
       }
     }
-  }
+  } catch {}
 
-  # 2. Epic Games (Manifests + Program Files\Epic Games on all fixed drives)
-  $epicManifestDir = 'C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests'
-  if (Test-Path -LiteralPath $epicManifestDir) {
-    Get-ChildItem -LiteralPath $epicManifestDir -Filter '*.item' -ErrorAction SilentlyContinue | ForEach-Object {
-      try {
-        $j = [System.IO.File]::ReadAllText($_.FullName, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-        if (-not $j.DisplayName -or -not $j.InstallLocation -or -not (Test-Path -LiteralPath $j.InstallLocation) -or $seenNames.ContainsKey($j.DisplayName.ToLower())) { return }
-        $id = "epic_" + ($j.AppName -replace '[^a-zA-Z0-9_]','')
-        $exeFull = if ($j.LaunchExecutable) { Join-Path $j.InstallLocation $j.LaunchExecutable } else { '' }
-        $obj = [PSCustomObject]@{ id=$id; name=$j.DisplayName; platform='Epic Games'; sizeGB=[math]::Round([double]$j.InstallSize/1GB,2); lastPlayed=''; lastUnix=150; hasCover=$false; coverPath=''; launchType=if($j.CatalogNamespace -and $j.CatalogItemId -and $j.AppName){'uri'}else{'exe'}; launchExe=$exeFull; launchArg=if($j.CatalogNamespace -and $j.CatalogItemId -and $j.AppName){"com.epicgames.launcher://apps/$($j.CatalogNamespace)%3A$($j.CatalogItemId)%3A$($j.AppName)?action=launch&silent=true"}else{''}; installDir=$j.InstallLocation; procHint=if($exeFull){[System.IO.Path]::GetFileNameWithoutExtension($exeFull)}else{''}; isCustom=$false; accent='#8a85a8' }
-        $games += $obj; $map[$id] = $obj; $seenNames[$j.DisplayName.ToLower()] = $true
-      } catch {}
+  # 2. Epic Games (Manifests + Epic Games folders on fixed drives)
+  try {
+    $epicManifestDir = 'C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests'
+    if (Test-Path -LiteralPath $epicManifestDir) {
+      Get-ChildItem -LiteralPath $epicManifestDir -Filter '*.item' -ErrorAction SilentlyContinue | ForEach-Object {
+        try {
+          $j = [System.IO.File]::ReadAllText($_.FullName, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+          $dName = ([string]$j.DisplayName).Trim()
+          $iLoc = ([string]$j.InstallLocation).Trim()
+          if ([string]::IsNullOrWhiteSpace($dName) -or [string]::IsNullOrWhiteSpace($iLoc) -or -not (Test-Path -LiteralPath $iLoc) -or $seenNames.ContainsKey($dName.ToLower())) { return }
+          $id = "epic_" + (([string]$j.AppName) -replace '[^a-zA-Z0-9_]','')
+          $exeFull = if ($j.LaunchExecutable) { Join-Path $iLoc ([string]$j.LaunchExecutable) } else { '' }
+          $pHint = ''; if ($exeFull) { try { $pHint = [System.IO.Path]::GetFileNameWithoutExtension($exeFull) } catch {} }
+          $obj = [PSCustomObject]@{ id=$id; name=$dName; platform='Epic Games'; sizeGB=[math]::Round([double]$j.InstallSize/1GB,2); lastPlayed=''; lastUnix=150; hasCover=$false; coverPath=''; launchType=if($j.CatalogNamespace -and $j.CatalogItemId -and $j.AppName){'uri'}else{'exe'}; launchExe=$exeFull; launchArg=if($j.CatalogNamespace -and $j.CatalogItemId -and $j.AppName){"com.epicgames.launcher://apps/$($j.CatalogNamespace)%3A$($j.CatalogItemId)%3A$($j.AppName)?action=launch&silent=true"}else{''}; installDir=$iLoc; procHint=$pHint; isCustom=$false; accent='#8a85a8' }
+          $games += $obj; $map[$id] = $obj; $seenNames[$dName.ToLower()] = $true
+        } catch {}
+      }
     }
-  }
-  foreach ($epicRoot in @('C:\Program Files\Epic Games','C:\Program Files (x86)\Epic Games','D:\Epic Games')) {
-    if (-not (Test-Path -LiteralPath $epicRoot)) { continue }
-    Get-ChildItem -LiteralPath $epicRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object {
-      $dir = $_.FullName
-      $mainExe = Get-ChildItem -LiteralPath $dir -Recurse -Filter '*.exe' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'Crash|Unins|Redist|Prereq|EAC|Setup|Helper|Launcher|Updater' } | Sort-Object Length -Descending | Select-Object -First 1
-      if (-not $mainExe) { return }
-      $pretty = switch ($_.Name.ToLower()) { 'rocketleague' { 'Rocket League' } default { $_.Name } }
-      if ($seenNames.ContainsKey($pretty.ToLower())) { return }
-      $id = "epicdir_" + ($_.Name.ToLower() -replace '[^a-z0-9]','')
-      $obj = [PSCustomObject]@{ id=$id; name=$pretty; platform='Epic Games'; sizeGB=[math]::Round(([DiskMapEngine]::GetFolderSizeFast($dir, 500))/1GB,2); lastPlayed=''; lastUnix=140; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$mainExe.FullName; launchArg=''; installDir=$dir; procHint=$mainExe.BaseName; isCustom=$false; accent='#7b8fa8' }
-      $games += $obj; $map[$id] = $obj; $seenNames[$pretty.ToLower()] = $true
+    foreach ($epicRoot in @('C:\Program Files\Epic Games','C:\Program Files (x86)\Epic Games','D:\Epic Games','E:\Epic Games')) {
+      if (-not (Test-Path -LiteralPath $epicRoot)) { continue }
+      Get-ChildItem -LiteralPath $epicRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+        try {
+          $dir = $_.FullName; $fn = ([string]$_.Name).Trim()
+          if ([string]::IsNullOrWhiteSpace($fn)) { return }
+          $mainExe = Get-ChildItem -LiteralPath $dir -Recurse -Filter '*.exe' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'Crash|Unins|Redist|Prereq|EAC|Setup|Helper|Launcher|Updater' } | Sort-Object Length -Descending | Select-Object -First 1
+          if (-not $mainExe) { return }
+          $pretty = switch ($fn.ToLower()) { 'rocketleague' { 'Rocket League' } default { $fn } }
+          if ($seenNames.ContainsKey($pretty.ToLower())) { return }
+          $id = "epicdir_" + ($fn.ToLower() -replace '[^a-z0-9]','')
+          $obj = [PSCustomObject]@{ id=$id; name=$pretty; platform='Epic Games'; sizeGB=[math]::Round(([DiskMapEngine]::GetFolderSizeFast($dir, 500))/1GB,2); lastPlayed=''; lastUnix=140; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$mainExe.FullName; launchArg=''; installDir=$dir; procHint=$mainExe.BaseName; isCustom=$false; accent='#7b8fa8' }
+          $games += $obj; $map[$id] = $obj; $seenNames[$pretty.ToLower()] = $true
+        } catch {}
+      }
     }
-  }
+  } catch {}
 
   # 3. Riot Games (League of Legends / VALORANT)
-  $riotExe = 'C:\Riot Games\Riot Client\RiotClientServices.exe'
-  if (Test-Path -LiteralPath $riotExe) {
-    if (Test-Path -LiteralPath 'C:\Riot Games\League of Legends') {
-      $obj = [PSCustomObject]@{ id='riot_lol'; name='League of Legends'; platform='Riot Games'; sizeGB=[math]::Round(([DiskMapEngine]::GetFolderSizeFast('C:\Riot Games\League of Legends', 450))/1GB,2); lastPlayed=''; lastUnix=130; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$riotExe; launchArg='--launch-product=league_of_legends --launch-patchline=live'; installDir='C:\Riot Games\League of Legends'; procHint='LeagueClientUx'; isCustom=$false; accent='#b89a5a' }
-      $games += $obj; $map['riot_lol'] = $obj
+  try {
+    $riotExe = 'C:\Riot Games\Riot Client\RiotClientServices.exe'
+    if (Test-Path -LiteralPath $riotExe) {
+      if (Test-Path -LiteralPath 'C:\Riot Games\League of Legends') {
+        $obj = [PSCustomObject]@{ id='riot_lol'; name='League of Legends'; platform='Riot Games'; sizeGB=[math]::Round(([DiskMapEngine]::GetFolderSizeFast('C:\Riot Games\League of Legends', 450))/1GB,2); lastPlayed=''; lastUnix=130; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$riotExe; launchArg='--launch-product=league_of_legends --launch-patchline=live'; installDir='C:\Riot Games\League of Legends'; procHint='LeagueClientUx'; isCustom=$false; accent='#b89a5a' }
+        $games += $obj; $map['riot_lol'] = $obj; $seenNames['league of legends'] = $true
+      }
+      if (Test-Path -LiteralPath 'C:\Riot Games\VALORANT') {
+        $obj = [PSCustomObject]@{ id='riot_val'; name='VALORANT'; platform='Riot Games'; sizeGB=[math]::Round(([DiskMapEngine]::GetFolderSizeFast('C:\Riot Games\VALORANT', 450))/1GB,2); lastPlayed=''; lastUnix=129; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$riotExe; launchArg='--launch-product=valorant --launch-patchline=live'; installDir='C:\Riot Games\VALORANT'; procHint='VALORANT-Win64-Shipping'; isCustom=$false; accent='#b86b6b' }
+        $games += $obj; $map['riot_val'] = $obj; $seenNames['valorant'] = $true
+      }
     }
-    if (Test-Path -LiteralPath 'C:\Riot Games\VALORANT') {
-      $obj = [PSCustomObject]@{ id='riot_val'; name='VALORANT'; platform='Riot Games'; sizeGB=[math]::Round(([DiskMapEngine]::GetFolderSizeFast('C:\Riot Games\VALORANT', 450))/1GB,2); lastPlayed=''; lastUnix=129; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$riotExe; launchArg='--launch-product=valorant --launch-patchline=live'; installDir='C:\Riot Games\VALORANT'; procHint='VALORANT-Win64-Shipping'; isCustom=$false; accent='#b86b6b' }
-      $games += $obj; $map['riot_val'] = $obj
+  } catch {}
+
+  # 4. Minecraft (TLauncher / Official / Prism / Lunar / SKlauncher / Modrinth)
+  try {
+    $mcCandidates = @(
+      @{ id='mc_tlauncher'; name='Minecraft (TLauncher)'; plat='Minecraft'; exe=(Join-Path $env:APPDATA '.minecraft\TLauncher.exe'); hint='javaw' },
+      @{ id='xbox_minecraft'; name='Minecraft'; plat='Xbox / Mojang'; exe='C:\XboxGames\Minecraft Launcher\Content\Minecraft.exe'; hint='javaw' },
+      @{ id='mc_prism'; name='Prism Launcher (Minecraft)'; plat='Minecraft'; exe=(Join-Path $env:LOCALAPPDATA 'Programs\PrismLauncher\prismlauncher.exe'); hint='javaw' },
+      @{ id='mc_lunar'; name='Lunar Client (Minecraft)'; plat='Minecraft'; exe=(Join-Path $env:LOCALAPPDATA 'Programs\launcher\Lunar Client.exe'); hint='javaw' },
+      @{ id='mc_modrinth'; name='Modrinth (Minecraft)'; plat='Minecraft'; exe=(Join-Path $env:LOCALAPPDATA 'Programs\Modrinth App\Modrinth App.exe'); hint='javaw' }
+    )
+    foreach ($mc in $mcCandidates) {
+      if ($mc.exe -and (Test-Path -LiteralPath $mc.exe) -and -not $seenNames.ContainsKey($mc.name.ToLower())) {
+        $obj = [PSCustomObject]@{ id=$mc.id; name=$mc.name; platform=$mc.plat; sizeGB=3.5; lastPlayed=''; lastUnix=120; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$mc.exe; launchArg=''; installDir=(Split-Path -Parent $mc.exe); procHint=$mc.hint; isCustom=$false; accent='#6c9c78' }
+        $games += $obj; $map[$mc.id] = $obj; $seenNames[$mc.name.ToLower()] = $true
+      }
     }
-  }
+  } catch {}
 
-  # 4. Minecraft / TLauncher
-  $tlExe = Join-Path $env:APPDATA '.minecraft\TLauncher.exe'
-  $mcExe = 'C:\XboxGames\Minecraft Launcher\Content\Minecraft.exe'
-  if (Test-Path -LiteralPath $tlExe) {
-    $obj = [PSCustomObject]@{ id='mc_tlauncher'; name='Minecraft (TLauncher)'; platform='Minecraft'; sizeGB=3.5; lastPlayed=''; lastUnix=120; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$tlExe; launchArg=''; installDir=(Split-Path -Parent $tlExe); procHint='javaw'; isCustom=$false; accent='#6c9c78' }
-    $games += $obj; $map['mc_tlauncher'] = $obj
-  } elseif (Test-Path -LiteralPath $mcExe) {
-    $obj = [PSCustomObject]@{ id='xbox_minecraft'; name='Minecraft'; platform='Xbox / Mojang'; sizeGB=3.5; lastPlayed=''; lastUnix=120; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$mcExe; launchArg=''; installDir='C:\XboxGames\Minecraft Launcher'; procHint='Minecraft'; isCustom=$false; accent='#6c9c78' }
-    $games += $obj; $map['xbox_minecraft'] = $obj
-  }
+  # 5. Android Emulators (BlueStacks 5 / LDPlayer)
+  try {
+    $bsExe = 'C:\Program Files\BlueStacks_nxt\HD-Player.exe'
+    if (Test-Path -LiteralPath $bsExe) {
+      $obj = [PSCustomObject]@{ id='bluestacks5'; name='BlueStacks 5'; platform='Android PC'; sizeGB=25.0; lastPlayed=''; lastUnix=110; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$bsExe; launchArg=''; installDir='C:\Program Files\BlueStacks_nxt'; procHint='HD-Player'; isCustom=$false; accent='#6e8ea6' }
+      $games += $obj; $map['bluestacks5'] = $obj; $seenNames['bluestacks 5'] = $true
+    }
+    foreach ($ldBase in @('C:\LDPlayer','D:\LDPlayer','C:\Program Files\LDPlayer','C:\Program Files (x86)\LDPlayer')) {
+      if (-not (Test-Path -LiteralPath $ldBase)) { continue }
+      $ldExe = Get-ChildItem -LiteralPath $ldBase -Filter 'dnplayer.exe' -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 1
+      if ($ldExe -and -not $seenNames.ContainsKey('ldplayer')) {
+        $ldDir = Split-Path -Parent $ldExe.FullName
+        $obj = [PSCustomObject]@{ id='ldplayer'; name='LDPlayer'; platform='Android PC'; sizeGB=[math]::Round(([DiskMapEngine]::GetFolderSizeFast($ldDir, 400))/1GB,2); lastPlayed=''; lastUnix=112; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$ldExe.FullName; launchArg=''; installDir=$ldDir; procHint='dnplayer'; isCustom=$false; accent='#b89a5a' }
+        $games += $obj; $map['ldplayer'] = $obj; $seenNames['ldplayer'] = $true
+        break
+      }
+    }
+  } catch {}
 
-  # 5. BlueStacks 5
-  $bsExe = 'C:\Program Files\BlueStacks_nxt\HD-Player.exe'
-  if (Test-Path -LiteralPath $bsExe) {
-    $obj = [PSCustomObject]@{ id='bluestacks5'; name='BlueStacks 5'; platform='Android PC'; sizeGB=25.0; lastPlayed=''; lastUnix=110; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$bsExe; launchArg=''; installDir='C:\Program Files\BlueStacks_nxt'; procHint='HD-Player'; isCustom=$false; accent='#6e8ea6' }
-    $games += $obj; $map['bluestacks5'] = $obj
-  }
+  # 6. Desktop "Juegos" / "Games" shortcut folders (.lnk)
+  try {
+    $sh = $null
+    foreach ($jDir in @((Join-Path $desktopPath 'Juegos'), (Join-Path $desktopPath 'Games'))) {
+      if (-not (Test-Path -LiteralPath $jDir -PathType Container)) { continue }
+      if (-not $sh) { $sh = New-Object -ComObject WScript.Shell }
+      Get-ChildItem -LiteralPath $jDir -Filter '*.lnk' -ErrorAction SilentlyContinue | Select-Object -First 20 | ForEach-Object {
+        try {
+          $lnk = $sh.CreateShortcut($_.FullName)
+          $tgt = ([string]$lnk.TargetPath).Trim()
+          if ([string]::IsNullOrWhiteSpace($tgt) -or -not (Test-Path -LiteralPath $tgt) -or $tgt -notmatch '\.exe$') { return }
+          $gName = ([string]$_.BaseName).Trim()
+          if ([string]::IsNullOrWhiteSpace($gName) -or $seenNames.ContainsKey($gName.ToLower())) { return }
+          $id = 'lnk_' + ($gName.ToLower() -replace '[^a-z0-9]','')
+          $pHint = ''; try { $pHint = [System.IO.Path]::GetFileNameWithoutExtension($tgt) } catch {}
+          $obj = [PSCustomObject]@{ id=$id; name=$gName; platform='Acceso directo'; sizeGB=0; lastPlayed=''; lastUnix=105; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$tgt; launchArg=([string]$lnk.Arguments).Trim(); installDir=(Split-Path -Parent $tgt); procHint=$pHint; isCustom=$false; accent='#7da699' }
+          $games += $obj; $map[$id] = $obj; $seenNames[$gName.ToLower()] = $true
+        } catch {}
+      }
+    }
+  } catch {}
 
-  # 6. Custom user-added games
-  foreach ($cg in (Get-CustomGames)) {
-    if (-not $cg.id -or -not $cg.exe -or -not (Test-Path -LiteralPath $cg.exe)) { continue }
-    $obj = [PSCustomObject]@{ id=[string]$cg.id; name=[string]$cg.name; platform='Agregado'; sizeGB=if($cg.sizeGB){[double]$cg.sizeGB}else{0}; lastPlayed=''; lastUnix=200; hasCover=$false; coverPath=''; launchType='exe'; launchExe=[string]$cg.exe; launchArg=if($cg.args){[string]$cg.args}else{''}; installDir=(Split-Path -Parent $cg.exe); procHint=[System.IO.Path]::GetFileNameWithoutExtension([string]$cg.exe); isCustom=$true; accent='#8b7ea8' }
-    $games += $obj; $map[$obj.id] = $obj
-  }
+  # 7. Custom user-added games
+  try {
+    foreach ($cg in @(Get-CustomGames)) {
+      if (-not $cg -or -not $cg.id -or -not $cg.exe -or -not (Test-Path -LiteralPath ([string]$cg.exe))) { continue }
+      $cExe = [string]$cg.exe
+      $cHint = if ($cg.procHint) { [string]$cg.procHint } else { try { [System.IO.Path]::GetFileNameWithoutExtension($cExe) } catch { '' } }
+      $obj = [PSCustomObject]@{ id=[string]$cg.id; name=[string]$cg.name; platform='Agregado'; sizeGB=if($cg.sizeGB){[double]$cg.sizeGB}else{0}; lastPlayed=''; lastUnix=200; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$cExe; launchArg=if($cg.args){[string]$cg.args}else{''}; installDir=(Split-Path -Parent $cExe); procHint=$cHint; isCustom=$true; accent='#8b7ea8' }
+      $games += $obj; $map[$obj.id] = $obj
+    }
+  } catch {}
 
   $script:discoveredGames = $map
+  if ($games.Count -eq 0) { return @() }
   return @($games | Sort-Object @{E={$_.lastUnix};Descending=$true}, @{E={$_.sizeGB};Descending=$true})
+}
+
+function Invoke-ActionGameRunningApps {
+  $list = @()
+  $seen = @{}
+  $skipNames = @('explorer','msedge','chrome','firefox','brave','opera','monitorpc','powershell','pwsh','cmd','windowsterminal','code','notepad','taskmgr','mmc','regedit','applicationframehost','textinputhost','searchhost','shellexperiencehost','systemsettings')
+  try {
+    $procs = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -and $_.ProcessName -ne 'Idle' }
+    foreach ($grp in ($procs | Group-Object ProcessName)) {
+      try {
+        $pname = ([string]$grp.Name).Trim()
+        if ([string]::IsNullOrWhiteSpace($pname)) { continue }
+        $ln = $pname.ToLower()
+        if ($skipNames -contains $ln -or $ProtectedProcesses -contains $ln) { continue }
+
+        $withWin = $grp.Group | Where-Object { -not [string]::IsNullOrWhiteSpace($_.MainWindowTitle) } | Select-Object -First 1
+        $sample = if ($withWin) { $withWin } else { $grp.Group | Select-Object -First 1 }
+        $meta = Get-ProcessMeta $sample $pname
+        if (-not $meta.canKill -or [string]::IsNullOrWhiteSpace($meta.path) -or -not (Test-Path -LiteralPath $meta.path)) { continue }
+
+        $ramMB = [math]::Round((($grp.Group | Measure-Object WorkingSet64 -Sum).Sum) / 1MB, 1)
+        $winTitle = if ($withWin -and $withWin.MainWindowTitle) { ([string]$withWin.MainWindowTitle).Trim() } else { '' }
+        if ([string]::IsNullOrWhiteSpace($winTitle) -and $ramMB -lt 60) { continue }
+
+        $displayName = if ($winTitle -and $winTitle.Length -le 48) { $winTitle } elseif ($winTitle) { $winTitle.Substring(0, 47) + '…' } else { $pname }
+        if ($ln -eq 'javaw' -and $winTitle -match 'Minecraft') { $displayName = $winTitle }
+        $key = ($meta.path + '|' + $displayName).ToLower()
+        if ($seen.ContainsKey($key)) { continue }
+        $seen[$key] = $true
+
+        $list += [PSCustomObject]@{
+          procName = $pname
+          name     = $displayName
+          exe      = $meta.path
+          ramMB    = $ramMB
+          desc     = $meta.desc
+          hasWin   = (-not [string]::IsNullOrWhiteSpace($winTitle))
+        }
+      } catch {}
+    }
+  } catch {}
+  $sorted = @($list | Sort-Object @{E={$_.hasWin};Descending=$true}, @{E={$_.ramMB};Descending=$true} | Select-Object -First 18)
+  return @{ ok = $true; apps = $sorted; message = "$($sorted.Count) apps abiertas detectadas." }
+}
+
+function Invoke-ActionGameAddFromProc($body) {
+  $exe = ([string]$body.exe).Trim()
+  $name = ([string]$body.name).Trim()
+  $procName = ([string]$body.procName).Trim()
+  if ([string]::IsNullOrWhiteSpace($exe) -or -not (Test-Path -LiteralPath $exe)) {
+    return @{ ok = $false; message = 'No se encontró el ejecutable de esa aplicación.' }
+  }
+  if ([string]::IsNullOrWhiteSpace($name)) {
+    $name = try { [System.IO.Path]::GetFileNameWithoutExtension($exe) } catch { 'Juego' }
+  }
+  $dir = Split-Path -Parent $exe; $szGB = 0
+  if ($dir -and $dir -notmatch '^[A-Z]:\\($|Windows$|Program Files$|Program Files \(x86\)$|Users\\[^\\]+$)' -and $dir -notmatch '\\(java|jre|jdk|runtime)\\') {
+    $szGB = [math]::Round(([DiskMapEngine]::GetFolderSizeFast($dir, 450))/1GB,2)
+  }
+  $list = @(Get-CustomGames)
+  $newId = 'custom_' + ([Guid]::NewGuid().ToString('N').Substring(0,8))
+  $list += [PSCustomObject]@{ id=$newId; name=$name; exe=$exe; args=''; procHint=$procName; sizeGB=$szGB }
+  Save-CustomGames $list
+  $null = Get-DiscoveredGames
+  return @{ ok=$true; gameId=$newId; message="'$name' agregado desde apps abiertas." }
 }
 
 function Invoke-ActionGameAdd {
@@ -1417,21 +1580,33 @@ function Invoke-ActionGameRemoveCustom($body) {
 }
 
 function Invoke-ActionGameLibrary($req) {
-  $games = Get-DiscoveredGames
-  $pubGames = @(foreach ($g in $games) { [PSCustomObject]@{ id=$g.id; name=$g.name; platform=$g.platform; sizeGB=$g.sizeGB; lastPlayed=$g.lastPlayed; hasCover=[bool]$g.hasCover; isCustom=[bool]$g.isCustom; accent=$g.accent } })
+  $games = @()
+  try { $games = @(Get-DiscoveredGames) } catch { $games = @() }
+  $pubGames = @(foreach ($g in $games) {
+    if ($null -eq $g) { continue }
+    [PSCustomObject]@{ id=[string]$g.id; name=[string]$g.name; platform=[string]$g.platform; sizeGB=$g.sizeGB; lastPlayed=[string]$g.lastPlayed; hasCover=[bool]$g.hasCover; isCustom=[bool]$g.isCustom; accent=[string]$g.accent }
+  })
   $ua = if ($req -and $req.UserAgent) { [string]$req.UserAgent } else { '' }
   $curBr = if ($ua -match 'Edg/') { 'msedge' } elseif ($ua -match 'Firefox/') { 'firefox' } elseif ($ua -match 'Chrome/') { 'chrome' } else { '' }
   $recNames = @('wallpaper64','wallpaper32','curseforge','curse.agent.host','parsecd','xboxpctray','xboxpcapp')
-  $bgApps = @(
-    Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -ne 'Idle' } | Group-Object ProcessName | ForEach-Object {
-      $sample = $_.Group | Select-Object -First 1; $meta = Get-ProcessMeta $sample $_.Name
-      if (-not $meta.canKill) { return }
-      $ramMB = [math]::Round((($_.Group | Measure-Object WorkingSet64 -Sum).Sum)/1MB,1)
-      if ($ramMB -lt 25) { return }
-      $ln = $_.Name.ToLower(); $isCur = ($curBr -and $ln -eq $curBr -and -not $ManagedByLauncher)
-      [PSCustomObject]@{ name=$_.Name; count=$_.Count; ramMB=$ramMB; desc=if($isCur){"$($meta.desc) · navegador donde ves este monitor"}else{$meta.desc}; recommended=($recNames -contains $ln) -and (-not $isCur); isCurrentBrowser=$isCur }
-    } | Sort-Object @{E={$_.recommended};Descending=$true}, @{E={$_.ramMB};Descending=$true} | Select-Object -First 10
-  )
+  $bgApps = @()
+  try {
+    $bgApps = @(
+      Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -and $_.ProcessName -ne 'Idle' } | Group-Object ProcessName | ForEach-Object {
+        try {
+          $pName = ([string]$_.Name).Trim()
+          if ([string]::IsNullOrWhiteSpace($pName)) { return }
+          $sample = $_.Group | Select-Object -First 1
+          $meta = Get-ProcessMeta $sample $pName
+          if (-not $meta -or -not $meta.canKill) { return }
+          $ramMB = [math]::Round((($_.Group | Measure-Object WorkingSet64 -Sum).Sum)/1MB,1)
+          if ($ramMB -lt 25) { return }
+          $ln = $pName.ToLower(); $isCur = ($curBr -and $ln -eq $curBr -and -not $ManagedByLauncher)
+          [PSCustomObject]@{ name=$pName; count=$_.Count; ramMB=$ramMB; desc=if($isCur){"$($meta.desc) · navegador donde ves este monitor"}else{$meta.desc}; recommended=($recNames -contains $ln) -and (-not $isCur); isCurrentBrowser=$isCur }
+        } catch {}
+      } | Sort-Object @{E={$_.recommended};Descending=$true}, @{E={$_.ramMB};Descending=$true} | Select-Object -First 10
+    )
+  } catch { $bgApps = @() }
   return @{ ok=$true; games=$pubGames; bgApps=$bgApps; gameModeActive=[bool]$script:gameModeActive; activeGame=$script:gameModeActiveGame; powerMode=Get-CurrentPowerMode; message="$($pubGames.Count) juegos detectados." }
 }
 
@@ -1742,6 +1917,8 @@ try {
           '/api/action/uninstall-app'        { Invoke-ActionUninstallApp $body }
           '/api/action/game-library'         { Invoke-ActionGameLibrary $req }
           '/api/action/game-add'             { Invoke-ActionGameAdd }
+          '/api/action/game-running-apps'    { Invoke-ActionGameRunningApps }
+          '/api/action/game-add-from-proc'   { Invoke-ActionGameAddFromProc $body }
           '/api/action/game-remove-custom'   { Invoke-ActionGameRemoveCustom $body }
           '/api/action/game-boost'           { Invoke-ActionGameBoost $body $req }
           '/api/action/game-restore'         { Invoke-ActionGameRestore }

@@ -42,6 +42,11 @@ public static class FastMetrics {
   static volatile bool _wlanRefreshing = false;
   static string _wlanRaw = "";
 
+  static volatile bool _gpuInitStarted = false;
+  static volatile bool _gpuAvailable = false;
+  static double _totalGpuPct = 0.0;
+  static ConcurrentDictionary<int, double> _gpuByPid = new ConcurrentDictionary<int, double>();
+
   public static void PrimeAll() {
     ulong i, k, u;
     if (GetSystemTimes(out i, out k, out u)) {
@@ -52,6 +57,99 @@ public static class FastMetrics {
     }
     StartDiskCounterAsync();
     StartWlanRefreshAsync();
+    StartGpuMonitorAsync();
+  }
+
+  public static void StartGpuMonitorAsync() {
+    if (_gpuInitStarted) return;
+    _gpuInitStarted = true;
+    Task.Run(() => {
+      try {
+        if (!PerformanceCounterCategory.Exists("GPU Engine")) return;
+        var cat = new PerformanceCounterCategory("GPU Engine");
+        var prevSamples = new Dictionary<string, CounterSample>(StringComparer.OrdinalIgnoreCase);
+
+        while (true) {
+          try {
+            InstanceDataCollectionCollection idcc = cat.ReadCategory();
+            if (idcc != null && idcc.Contains("Utilization Percentage")) {
+              InstanceDataCollection col = idcc["Utilization Percentage"];
+              var nextSamples = new Dictionary<string, CounterSample>(col.Count, StringComparer.OrdinalIgnoreCase);
+              var byPid = new Dictionary<int, double>();
+              var byEng = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+
+              foreach (System.Collections.DictionaryEntry de in col) {
+                string key = de.Key as string;
+                InstanceData inst = de.Value as InstanceData;
+                if (string.IsNullOrEmpty(key) || inst == null) continue;
+                CounterSample cur = inst.Sample;
+                nextSamples[key] = cur;
+
+                CounterSample old;
+                if (prevSamples.TryGetValue(key, out old)) {
+                  float val = 0f;
+                  try { val = CounterSample.Calculate(old, cur); } catch {}
+                  if (val > 0.05f && !float.IsNaN(val) && !float.IsInfinity(val)) {
+                    if (val > 100f) val = 100f;
+                    // Parse "pid_1234_..._engtype_3D"
+                    if (key.StartsWith("pid_", StringComparison.OrdinalIgnoreCase)) {
+                      int us2 = key.IndexOf('_', 4);
+                      if (us2 > 4) {
+                        int pid;
+                        if (int.TryParse(key.Substring(4, us2 - 4), out pid)) {
+                          double curPidVal;
+                          byPid.TryGetValue(pid, out curPidVal);
+                          byPid[pid] = Math.Min(100.0, curPidVal + val);
+                        }
+                      }
+                    }
+                    int engIdx = key.IndexOf("_engtype_", StringComparison.OrdinalIgnoreCase);
+                    if (engIdx >= 0) {
+                      string eng = key.Substring(engIdx + 9);
+                      double curEngVal;
+                      byEng.TryGetValue(eng, out curEngVal);
+                      byEng[eng] = curEngVal + val;
+                    }
+                  }
+                }
+              }
+
+              if (prevSamples.Count > 0) {
+                double maxEng = 0.0;
+                foreach (double ev in byEng.Values) {
+                  if (ev > maxEng) maxEng = ev;
+                }
+                if (maxEng > 100.0) maxEng = 100.0;
+                _totalGpuPct = Math.Round(maxEng, 1);
+
+                var newMap = new ConcurrentDictionary<int, double>();
+                foreach (KeyValuePair<int, double> kv in byPid) {
+                  newMap[kv.Key] = Math.Round(kv.Value, 1);
+                }
+                _gpuByPid = newMap;
+                _gpuAvailable = true;
+              }
+              prevSamples = nextSamples;
+            }
+          } catch {}
+          Thread.Sleep(1400);
+        }
+      } catch {}
+    });
+  }
+
+  public static double GetGpuPercent() {
+    return _totalGpuPct;
+  }
+
+  public static bool IsGpuAvailable() {
+    return _gpuAvailable;
+  }
+
+  public static double GetProcessGpuPercent(int pid) {
+    double v;
+    if (_gpuByPid.TryGetValue(pid, out v)) return v;
+    return 0.0;
   }
 
   public static double GetCpuPercent() {

@@ -17,8 +17,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("MonitorPC")]
 [assembly: AssemblyDescription("Monitor, Optimizador y Modo Juego para Windows")]
 [assembly: AssemblyProduct("MonitorPC")]
-[assembly: AssemblyVersion("1.0.8.0")]
-[assembly: AssemblyFileVersion("1.0.8.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace MonitorPC {
   static class NativeMethods {
@@ -33,7 +33,7 @@ namespace MonitorPC {
   }
 
   static class Program {
-    public const string APP_VERSION = "1.0.8";
+    public const string APP_VERSION = "1.1.0";
     static string _runtimeDir = "";
 
     [STAThread]
@@ -333,10 +333,10 @@ namespace MonitorPC {
 
       int targetW = compactMonitor
         ? Math.Max(540, Math.Min(wa.Width - 24, (int)(wa.Width * 0.94)))
-        : Math.Min(1440, Math.Max(960, (int)(wa.Width * 0.88)));
+        : Math.Min(1920, Math.Max(1040, (int)(wa.Width * 0.90)));
       int targetH = compactMonitor
         ? Math.Max(420, Math.Min(wa.Height - 24, (int)(wa.Height * 0.92)))
-        : Math.Min(860, Math.Max(620, (int)(wa.Height * 0.88)));
+        : Math.Min(1040, Math.Max(660, (int)(wa.Height * 0.90)));
 
       Size = new Size(targetW, targetH);
       Location = new Point(
