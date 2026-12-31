@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$Notes = ''
 )
 
@@ -18,7 +18,7 @@ $verParts = $vi.FileVersion.Split('.')
 $version = "$($verParts[0]).$($verParts[1]).$($verParts[2])"
 $tag = "v$version"
 if ([string]::IsNullOrWhiteSpace($Notes)) {
-  $Notes = "MonitorPC $tag — versión portable para Windows 10/11."
+  $Notes = "MonitorPC $tag - versión portable para Windows 10/11."
 }
 
 # 3. Obtener token guardado en Git Credential Manager

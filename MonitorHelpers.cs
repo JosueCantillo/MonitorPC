@@ -26,6 +26,109 @@ public class PowerOverlayApi {
   }
 }
 
+public static class FastMetrics {
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool GetSystemTimes(out ulong idleTime, out ulong kernelTime, out ulong userTime);
+
+  static ulong _prevIdle = 0;
+  static ulong _prevKernel = 0;
+  static ulong _prevUser = 0;
+  static bool _hasPrev = false;
+
+  static volatile bool _diskInitStarted = false;
+  static PerformanceCounter _diskCounter = null;
+  static float _lastDiskPct = 0f;
+
+  static volatile bool _wlanRefreshing = false;
+  static string _wlanRaw = "";
+
+  public static void PrimeAll() {
+    ulong i, k, u;
+    if (GetSystemTimes(out i, out k, out u)) {
+      _prevIdle = i;
+      _prevKernel = k;
+      _prevUser = u;
+      _hasPrev = true;
+    }
+    StartDiskCounterAsync();
+    StartWlanRefreshAsync();
+  }
+
+  public static double GetCpuPercent() {
+    ulong i, k, u;
+    if (!GetSystemTimes(out i, out k, out u)) return 0.0;
+    if (!_hasPrev) {
+      _prevIdle = i; _prevKernel = k; _prevUser = u; _hasPrev = true;
+      return 0.0;
+    }
+    ulong dIdle = i - _prevIdle;
+    ulong dKernel = k - _prevKernel;
+    ulong dUser = u - _prevUser;
+    _prevIdle = i; _prevKernel = k; _prevUser = u;
+    ulong total = dKernel + dUser;
+    if (total == 0) return 0.0;
+    double busy = (double)(total - dIdle) * 100.0 / (double)total;
+    if (busy < 0.0) busy = 0.0;
+    if (busy > 100.0) busy = 100.0;
+    return Math.Round(busy, 1);
+  }
+
+  public static void StartDiskCounterAsync() {
+    if (_diskInitStarted) return;
+    _diskInitStarted = true;
+    Task.Run(() => {
+      try {
+        var pc = new PerformanceCounter("PhysicalDisk", "% Disk Time", "_Total");
+        pc.NextValue();
+        _diskCounter = pc;
+      } catch {}
+    });
+  }
+
+  public static double GetDiskActivePercent() {
+    var pc = _diskCounter;
+    if (pc == null) return 0.0;
+    try {
+      float v = pc.NextValue();
+      if (v < 0f) v = 0f;
+      if (v > 100f) v = 100f;
+      _lastDiskPct = v;
+      return Math.Round(v, 1);
+    } catch {
+      return Math.Round(_lastDiskPct, 1);
+    }
+  }
+
+  public static void StartWlanRefreshAsync() {
+    if (_wlanRefreshing) return;
+    _wlanRefreshing = true;
+    Task.Run(() => {
+      try {
+        var psi = new ProcessStartInfo();
+        psi.FileName = "netsh.exe";
+        psi.Arguments = "wlan show interfaces";
+        psi.RedirectStandardOutput = true;
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        using (var p = Process.Start(psi)) {
+          if (p != null) {
+            string txt = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(3000);
+            if (!string.IsNullOrEmpty(txt)) _wlanRaw = txt;
+          }
+        }
+      } catch {}
+      finally {
+        _wlanRefreshing = false;
+      }
+    });
+  }
+
+  public static string GetWlanRaw() {
+    return _wlanRaw ?? "";
+  }
+}
+
 public class BigFileItem {
   public string Name;
   public string Path;

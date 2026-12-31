@@ -3,7 +3,7 @@ param(
   [string]$HtmlPath = '',
   [string]$ExePath = '',
   [string]$HelpersDll = '',
-  [string]$AppVersion = '1.0.7',
+  [string]$AppVersion = '1.0.8',
   [switch]$NoBrowser,
   [switch]$ManagedByLauncher
 )
@@ -29,6 +29,9 @@ if ($HelpersDll -and (Test-Path -LiteralPath $HelpersDll)) {
     throw "No se encontró MonitorHelpers.dll"
   }
 }
+
+# Prime Win32 CPU counters + async background Disk & Wi-Fi readers immediately (0 ms blocking!)
+[FastMetrics]::PrimeAll()
 
 $PowerModeGuids = @{
   efficiency  = [Guid]'961cc777-2547-4f9d-8174-7d86181b8a7a'
@@ -176,14 +179,17 @@ function Get-BatteryHealthInfo {
 function Get-WlanDetails {
   $res = @{ ssid = $null; band = $null; signalPct = $null; rssi = $null; radio = $null }
   try {
-    $lines = netsh wlan show interfaces 2>&1
-    foreach ($line in $lines) {
-      $s = [string]$line
-      if ($s -match '^\s*SSID\s*:\s*(.+)$') { $res.ssid = $Matches[1].Trim() }
-      elseif ($s -match '^\s*(Banda|Band)\s*:\s*(.+)$') { $res.band = $Matches[2].Trim() }
-      elseif ($s -match ':\s*(\d+)\s*%') { $res.signalPct = [int]$Matches[1] }
-      elseif ($s -match '^\s*Rssi\s*:\s*(-?\d+)') { $res.rssi = [int]$Matches[1] }
-      elseif ($s -match '^\s*(Tipo de radio|Radio type)\s*:\s*(.+)$') { $res.radio = $Matches[2].Trim() }
+    $raw = [FastMetrics]::GetWlanRaw()
+    [FastMetrics]::StartWlanRefreshAsync()
+    if (-not [string]::IsNullOrWhiteSpace($raw)) {
+      foreach ($line in ($raw -split "`r?`n")) {
+        $s = [string]$line
+        if ($s -match '^\s*SSID\s*:\s*(.+)$') { $res.ssid = $Matches[1].Trim() }
+        elseif ($s -match '^\s*(Banda|Band)\s*:\s*(.+)$') { $res.band = $Matches[2].Trim() }
+        elseif ($s -match ':\s*(\d+)\s*%') { $res.signalPct = [int]$Matches[1] }
+        elseif ($s -match '^\s*Rssi\s*:\s*(-?\d+)') { $res.rssi = [int]$Matches[1] }
+        elseif ($s -match '^\s*(Tipo de radio|Radio type)\s*:\s*(.+)$') { $res.radio = $Matches[2].Trim() }
+      }
     }
   } catch {}
   return $res
@@ -214,6 +220,7 @@ $script:customGamesPath = Join-Path $dataDir 'custom-games.json'
 $script:configPath = Join-Path $dataDir 'config.json'
 $script:specsCachePath = Join-Path $dataDir 'specs_cache.json'
 $script:batteryCachePath = Join-Path $dataDir 'battery_cache.json'
+$script:appsCachePath = Join-Path $dataDir 'apps_cache.json'
 
 if ([string]::IsNullOrWhiteSpace($HtmlPath)) {
   $HtmlPath = Join-Path $PSScriptRoot 'index.html'
@@ -433,24 +440,7 @@ function Get-CachedHardwareSpecs {
   return $script:hardwareSpecs
 }
 
-$cpuCounter = $null
-$diskCounter = $null
 $computerInfo = New-Object Microsoft.VisualBasic.Devices.ComputerInfo
-
-function Ensure-PerfCounters {
-  if ($null -eq $script:cpuCounter) {
-    try {
-      $script:cpuCounter = New-Object System.Diagnostics.PerformanceCounter('Processor', '% Processor Time', '_Total')
-      $null = $script:cpuCounter.NextValue()
-    } catch { $script:cpuCounter = $null }
-  }
-  if ($null -eq $script:diskCounter) {
-    try {
-      $script:diskCounter = New-Object System.Diagnostics.PerformanceCounter('PhysicalDisk', '% Disk Time', '_Total')
-      $null = $script:diskCounter.NextValue()
-    } catch { $script:diskCounter = $null }
-  }
-}
 
 function Get-ActiveNetTotals {
   $rx = [int64]0; $tx = [int64]0; $adapterName = 'Sin red'; $linkMbps = 0; $isWifi = $false
@@ -517,14 +507,10 @@ $script:discoveredGames = @{}
 $script:appSizeCache = @{}
 
 function Get-LiveMetricsJson {
-  Ensure-PerfCounters
   Sync-BatteryHealthFromCache
   if (-not $script:batteryRefreshStarted) { Start-BatteryHealthBackgroundRefresh }
-  $cpuPct = if ($null -ne $script:cpuCounter) { [math]::Round([math]::Min(100, [math]::Max(0, $script:cpuCounter.NextValue())), 1) } else { 0 }
-  $diskActivePct = 0
-  if ($null -ne $script:diskCounter) {
-    try { $diskActivePct = [math]::Round([math]::Min(100, [math]::Max(0, $script:diskCounter.NextValue())), 1) } catch {}
-  }
+  $cpuPct = [FastMetrics]::GetCpuPercent()
+  $diskActivePct = [FastMetrics]::GetDiskActivePercent()
 
   $totalRamGB = [math]::Round($computerInfo.TotalPhysicalMemory / 1GB, 2)
   $freeRamGB = [math]::Round($computerInfo.AvailablePhysicalMemory / 1GB, 2)
@@ -590,22 +576,35 @@ function Get-LiveMetricsJson {
   $script:lastProcCpu = $newCpuMap
   $script:lastProcTime.Restart()
 
-  $procSummary = @(
+  $rawProcs = @(
     foreach ($kv in $grouped.GetEnumerator()) {
-      $meta = Get-ProcessMeta $kv.Value.sample $kv.Key
       [PSCustomObject]@{
-        name    = $kv.Key
-        count   = $kv.Value.count
-        ramMB   = [math]::Round($kv.Value.bytes / 1MB, 1)
-        cpuPct  = [math]::Round([math]::Min(100, $kv.Value.cpu), 1)
-        canKill = [bool]$meta.canKill
-        desc    = $meta.desc
+        name   = $kv.Key
+        count  = $kv.Value.count
+        ramMB  = [math]::Round($kv.Value.bytes / 1MB, 1)
+        cpuPct = [math]::Round([math]::Min(100, $kv.Value.cpu), 1)
+        sample = $kv.Value.sample
       }
     }
   )
 
-  $topRam = @($procSummary | Sort-Object ramMB -Descending | Select-Object -First 12)
-  $topCpu = @($procSummary | Sort-Object cpuPct -Descending | Select-Object -First 12)
+  $enrich = {
+    param($list)
+    @(foreach ($it in $list) {
+      $meta = Get-ProcessMeta $it.sample $it.name
+      [PSCustomObject]@{
+        name    = $it.name
+        count   = $it.count
+        ramMB   = $it.ramMB
+        cpuPct  = $it.cpuPct
+        canKill = [bool]$meta.canKill
+        desc    = $meta.desc
+      }
+    })
+  }
+
+  $topRam = & $enrich ($rawProcs | Sort-Object ramMB -Descending | Select-Object -First 12)
+  $topCpu = & $enrich ($rawProcs | Sort-Object cpuPct -Descending | Select-Object -First 12)
   $uptimeSec = [PowerOverlayApi]::GetUptimeSeconds()
 
   $payload = [ordered]@{
@@ -1104,7 +1103,20 @@ function Get-ProtectedAppDetails([string]$name, [string]$pub, $startupKeys, $app
   return @{ desc=$desc; startupKey=$startupKey; startupEnabled=$startupEnabled }
 }
 
-function Invoke-ActionInstalledApps {
+function Invoke-ActionInstalledApps($body) {
+  $force = ($body -and [bool]$body.force)
+  if (-not $force -and (Test-Path -LiteralPath $script:appsCachePath)) {
+    try {
+      $cItem = Get-Item -LiteralPath $script:appsCachePath -ErrorAction SilentlyContinue
+      if ($cItem -and ((Get-Date) - $cItem.LastWriteTime).TotalHours -lt 2) {
+        $cached = [System.IO.File]::ReadAllText($script:appsCachePath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+        if ($cached -and $cached.apps) {
+          return @{ ok=$true; apps=@($cached.apps); cached=$true; message="$($cached.apps.Count) programas instalados." }
+        }
+      }
+    } catch {}
+  }
+
   $runProps = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
   $startupKeys = if ($runProps) { @($runProps.PSObject.Properties.Name | Where-Object { $_ -notmatch '^PS' }) } else { @() }
   $approvedProps = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' -ErrorAction SilentlyContinue
@@ -1192,10 +1204,13 @@ function Invoke-ActionInstalledApps {
     }
   }
   $sorted = @($apps | Sort-Object @{E={$_.sizeMB};Descending=$true}, name)
-  return @{ ok=$true; apps=$sorted; message="$($sorted.Count) programas instalados." }
+  $resObj = @{ ok=$true; apps=$sorted; message="$($sorted.Count) programas instalados." }
+  try { [System.IO.File]::WriteAllText($script:appsCachePath, ($resObj | ConvertTo-Json -Depth 4 -Compress), [System.Text.Encoding]::UTF8) } catch {}
+  return $resObj
 }
 
 function Invoke-ActionUninstallApp($body) {
+  if (Test-Path -LiteralPath $script:appsCachePath) { Remove-Item -LiteralPath $script:appsCachePath -Force -ErrorAction SilentlyContinue }
   $id = [string]$body.id
   if ([string]::IsNullOrWhiteSpace($id)) { return @{ ok=$false; message='Programa no especificado.' } }
   try { $psPath = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($id)) } catch { return @{ ok=$false; message='ID inválido.' } }
@@ -1723,7 +1738,7 @@ try {
           '/api/action/flush-dns'            { Invoke-ActionFlushDns }
           '/api/action/set-dns'              { Invoke-ActionSetDns $body }
           '/api/action/restart-net'          { Invoke-ActionRestartNet }
-          '/api/action/installed-apps'       { Invoke-ActionInstalledApps }
+          '/api/action/installed-apps'       { Invoke-ActionInstalledApps $body }
           '/api/action/uninstall-app'        { Invoke-ActionUninstallApp $body }
           '/api/action/game-library'         { Invoke-ActionGameLibrary $req }
           '/api/action/game-add'             { Invoke-ActionGameAdd }
@@ -1736,8 +1751,10 @@ try {
             $script:hardwareSpecs = $null
             if (Test-Path -LiteralPath $script:specsCachePath) { Remove-Item -LiteralPath $script:specsCachePath -Force -ErrorAction SilentlyContinue }
             if (Test-Path -LiteralPath $script:batteryCachePath) { Remove-Item -LiteralPath $script:batteryCachePath -Force -ErrorAction SilentlyContinue }
+            if (Test-Path -LiteralPath $script:appsCachePath) { Remove-Item -LiteralPath $script:appsCachePath -Force -ErrorAction SilentlyContinue }
             $script:batteryRefreshStarted = $false
             Start-BatteryHealthBackgroundRefresh
+            [FastMetrics]::StartWlanRefreshAsync()
             $script:netConfigAt = [DateTime]::MinValue
             $script:wlanInfoAt = [DateTime]::MinValue
             $script:procMetaCache = @{}

@@ -3275,7 +3275,8 @@
       if (!HAS_TOKEN) return;
       if (!silent) $("uninstallModalBody").innerHTML = `<p class="subtitle">Consultando programas instalados…</p>`;
       try {
-        const data = silent ? await apiSilent("installed-apps", {}) : await runAction("installed-apps", {}, btn, true);
+        const payload = { force: !silent };
+        const data = silent ? await apiSilent("installed-apps", payload) : await runAction("installed-apps", payload, btn, true);
         if (data && data.ok && Array.isArray(data.apps)) {
           installedAppsList = data.apps;
           $("uninstallModalSub").textContent = `${data.apps.length} programas detectados · Al desinstalar se abre el asistente oficial`;
@@ -4037,13 +4038,12 @@
     });
 
     (async function bootDashboard() {
-      await loadHardwareSpecs();
-      await poll();
+      await Promise.allSettled([loadHardwareSpecs(), poll()]);
       if (HAS_TOKEN && typeof loadInstalledApps === "function") {
-        setTimeout(() => loadInstalledApps(null, true), 200);
+        loadInstalledApps(null, true);
       }
       if (HAS_TOKEN) {
-        setTimeout(() => checkForUpdates(true), 5000);
+        setTimeout(() => checkForUpdates(true), 4500);
       }
     })();
     setInterval(() => {
