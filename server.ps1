@@ -3,7 +3,7 @@
   [string]$HtmlPath = '',
   [string]$ExePath = '',
   [string]$HelpersDll = '',
-  [string]$AppVersion = '1.1.0',
+  [string]$AppVersion = '1.1.1',
   [switch]$NoBrowser,
   [switch]$ManagedByLauncher
 )
@@ -1281,8 +1281,10 @@ function Save-CustomGames($list) {
 
 function Get-DiscoveredGames {
   $games = @(); $map = @{}; $seenNames = @{}
+  $fixedRoots = @([System.IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady } | ForEach-Object { $_.Name.TrimEnd('\') })
+  if ($fixedRoots.Count -eq 0) { $fixedRoots = @('C:') }
 
-  # 1. Steam (dynamic from Registry + libraryfolders.vdf)
+  # 1. Steam (dynamic from Registry + libraryfolders.vdf across all drives)
   try {
     $steamRoot = Get-SteamRootPath
     if ($steamRoot) {
@@ -1329,7 +1331,7 @@ function Get-DiscoveredGames {
     }
   } catch {}
 
-  # 2. Epic Games (Manifests + Epic Games folders on fixed drives)
+  # 2. Epic Games (Manifests + Epic Games folders across all fixed drives)
   try {
     $epicManifestDir = 'C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests'
     if (Test-Path -LiteralPath $epicManifestDir) {
@@ -1347,47 +1349,77 @@ function Get-DiscoveredGames {
         } catch {}
       }
     }
-    foreach ($epicRoot in @('C:\Program Files\Epic Games','C:\Program Files (x86)\Epic Games','D:\Epic Games','E:\Epic Games')) {
+    $epicRoots = @('C:\Program Files\Epic Games','C:\Program Files (x86)\Epic Games') + ($fixedRoots | ForEach-Object { "$_\Epic Games" })
+    foreach ($epicRoot in ($epicRoots | Select-Object -Unique)) {
       if (-not (Test-Path -LiteralPath $epicRoot)) { continue }
       Get-ChildItem -LiteralPath $epicRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object {
         try {
           $dir = $_.FullName; $fn = ([string]$_.Name).Trim()
           if ([string]::IsNullOrWhiteSpace($fn)) { return }
-          $mainExe = Get-ChildItem -LiteralPath $dir -Recurse -Filter '*.exe' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'Crash|Unins|Redist|Prereq|EAC|Setup|Helper|Launcher|Updater' } | Sort-Object Length -Descending | Select-Object -First 1
+          $mainExe = Get-ChildItem -LiteralPath $dir -Recurse -Depth 3 -Filter '*.exe' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'Crash|Unins|Redist|Prereq|EAC|Setup|Helper|Launcher|Updater' } | Sort-Object Length -Descending | Select-Object -First 1
           if (-not $mainExe) { return }
           $pretty = switch ($fn.ToLower()) { 'rocketleague' { 'Rocket League' } default { $fn } }
           if ($seenNames.ContainsKey($pretty.ToLower())) { return }
           $id = "epicdir_" + ($fn.ToLower() -replace '[^a-z0-9]','')
-          $obj = [PSCustomObject]@{ id=$id; name=$pretty; platform='Epic Games'; sizeGB=[math]::Round(([DiskMapEngine]::GetFolderSizeFast($dir, 500))/1GB,2); lastPlayed=''; lastUnix=140; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$mainExe.FullName; launchArg=''; installDir=$dir; procHint=$mainExe.BaseName; isCustom=$false; accent='#7b8fa8' }
+          $obj = [PSCustomObject]@{ id=$id; name=$pretty; platform='Epic Games'; sizeGB=[math]::Round(([DiskMapEngine]::GetFolderSizeFast($dir, 450))/1GB,2); lastPlayed=''; lastUnix=140; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$mainExe.FullName; launchArg=''; installDir=$dir; procHint=$mainExe.BaseName; isCustom=$false; accent='#7b8fa8' }
           $games += $obj; $map[$id] = $obj; $seenNames[$pretty.ToLower()] = $true
         } catch {}
       }
     }
   } catch {}
 
-  # 3. Riot Games (League of Legends / VALORANT)
+  # 3. Xbox / PC Game Pass games across all fixed drives (<Drive>:\XboxGames\*)
   try {
-    $riotExe = 'C:\Riot Games\Riot Client\RiotClientServices.exe'
-    if (Test-Path -LiteralPath $riotExe) {
-      if (Test-Path -LiteralPath 'C:\Riot Games\League of Legends') {
-        $obj = [PSCustomObject]@{ id='riot_lol'; name='League of Legends'; platform='Riot Games'; sizeGB=[math]::Round(([DiskMapEngine]::GetFolderSizeFast('C:\Riot Games\League of Legends', 450))/1GB,2); lastPlayed=''; lastUnix=130; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$riotExe; launchArg='--launch-product=league_of_legends --launch-patchline=live'; installDir='C:\Riot Games\League of Legends'; procHint='LeagueClientUx'; isCustom=$false; accent='#b89a5a' }
-        $games += $obj; $map['riot_lol'] = $obj; $seenNames['league of legends'] = $true
-      }
-      if (Test-Path -LiteralPath 'C:\Riot Games\VALORANT') {
-        $obj = [PSCustomObject]@{ id='riot_val'; name='VALORANT'; platform='Riot Games'; sizeGB=[math]::Round(([DiskMapEngine]::GetFolderSizeFast('C:\Riot Games\VALORANT', 450))/1GB,2); lastPlayed=''; lastUnix=129; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$riotExe; launchArg='--launch-product=valorant --launch-patchline=live'; installDir='C:\Riot Games\VALORANT'; procHint='VALORANT-Win64-Shipping'; isCustom=$false; accent='#b86b6b' }
-        $games += $obj; $map['riot_val'] = $obj; $seenNames['valorant'] = $true
+    foreach ($drv in $fixedRoots) {
+      $xbRoot = "$drv\XboxGames"
+      if (-not (Test-Path -LiteralPath $xbRoot -PathType Container)) { continue }
+      Get-ChildItem -LiteralPath $xbRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+        try {
+          $dir = $_.FullName; $gName = ([string]$_.Name).Trim()
+          if ([string]::IsNullOrWhiteSpace($gName) -or $seenNames.ContainsKey($gName.ToLower())) { return }
+          $contentDir = Join-Path $dir 'Content'
+          $searchDir = if (Test-Path -LiteralPath $contentDir -PathType Container) { $contentDir } else { $dir }
+          $mainExe = Get-ChildItem -LiteralPath $searchDir -Recurse -Depth 3 -Filter '*.exe' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'Crash|Unins|Redist|Helper|Bootstrap|Updater|EAC|Setup' } | Sort-Object Length -Descending | Select-Object -First 1
+          if (-not $mainExe) { return }
+          $id = 'xbox_' + ($gName.ToLower() -replace '[^a-z0-9]','')
+          $pHint = if ($gName -match 'Minecraft') { 'javaw' } else { $mainExe.BaseName }
+          $obj = [PSCustomObject]@{ id=$id; name=$gName; platform='Xbox / PC'; sizeGB=[math]::Round(([DiskMapEngine]::GetFolderSizeFast($dir, 450))/1GB,2); lastPlayed=''; lastUnix=135; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$mainExe.FullName; launchArg=''; installDir=$dir; procHint=$pHint; isCustom=$false; accent='#6c9c78' }
+          $games += $obj; $map[$id] = $obj; $seenNames[$gName.ToLower()] = $true
+        } catch {}
       }
     }
   } catch {}
 
-  # 4. Minecraft (TLauncher / Official / Prism / Lunar / SKlauncher / Modrinth)
+  # 4. Riot Games (League of Legends / VALORANT across all fixed drives)
+  try {
+    $riotExe = ''
+    foreach ($drv in $fixedRoots) {
+      $cand = "$drv\Riot Games\Riot Client\RiotClientServices.exe"
+      if (Test-Path -LiteralPath $cand) { $riotExe = $cand; break }
+    }
+    if ($riotExe) {
+      foreach ($drv in $fixedRoots) {
+        if ((Test-Path -LiteralPath "$drv\Riot Games\League of Legends") -and -not $seenNames.ContainsKey('league of legends')) {
+          $obj = [PSCustomObject]@{ id='riot_lol'; name='League of Legends'; platform='Riot Games'; sizeGB=[math]::Round(([DiskMapEngine]::GetFolderSizeFast("$drv\Riot Games\League of Legends", 450))/1GB,2); lastPlayed=''; lastUnix=130; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$riotExe; launchArg='--launch-product=league_of_legends --launch-patchline=live'; installDir="$drv\Riot Games\League of Legends"; procHint='LeagueClientUx'; isCustom=$false; accent='#b89a5a' }
+          $games += $obj; $map['riot_lol'] = $obj; $seenNames['league of legends'] = $true
+        }
+        if ((Test-Path -LiteralPath "$drv\Riot Games\VALORANT") -and -not $seenNames.ContainsKey('valorant')) {
+          $obj = [PSCustomObject]@{ id='riot_val'; name='VALORANT'; platform='Riot Games'; sizeGB=[math]::Round(([DiskMapEngine]::GetFolderSizeFast("$drv\Riot Games\VALORANT", 450))/1GB,2); lastPlayed=''; lastUnix=129; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$riotExe; launchArg='--launch-product=valorant --launch-patchline=live'; installDir="$drv\Riot Games\VALORANT"; procHint='VALORANT-Win64-Shipping'; isCustom=$false; accent='#b86b6b' }
+          $games += $obj; $map['riot_val'] = $obj; $seenNames['valorant'] = $true
+        }
+      }
+    }
+  } catch {}
+
+  # 5. Minecraft Launchers & Roblox
   try {
     $mcCandidates = @(
       @{ id='mc_tlauncher'; name='Minecraft (TLauncher)'; plat='Minecraft'; exe=(Join-Path $env:APPDATA '.minecraft\TLauncher.exe'); hint='javaw' },
-      @{ id='xbox_minecraft'; name='Minecraft'; plat='Xbox / Mojang'; exe='C:\XboxGames\Minecraft Launcher\Content\Minecraft.exe'; hint='javaw' },
       @{ id='mc_prism'; name='Prism Launcher (Minecraft)'; plat='Minecraft'; exe=(Join-Path $env:LOCALAPPDATA 'Programs\PrismLauncher\prismlauncher.exe'); hint='javaw' },
       @{ id='mc_lunar'; name='Lunar Client (Minecraft)'; plat='Minecraft'; exe=(Join-Path $env:LOCALAPPDATA 'Programs\launcher\Lunar Client.exe'); hint='javaw' },
-      @{ id='mc_modrinth'; name='Modrinth (Minecraft)'; plat='Minecraft'; exe=(Join-Path $env:LOCALAPPDATA 'Programs\Modrinth App\Modrinth App.exe'); hint='javaw' }
+      @{ id='mc_modrinth'; name='Modrinth (Minecraft)'; plat='Minecraft'; exe=(Join-Path $env:LOCALAPPDATA 'Programs\Modrinth App\Modrinth App.exe'); hint='javaw' },
+      @{ id='mc_badlion'; name='Badlion Client (Minecraft)'; plat='Minecraft'; exe=(Join-Path $env:LOCALAPPDATA 'Programs\Badlion Client\Badlion Client.exe'); hint='javaw' },
+      @{ id='mc_feather'; name='Feather Launcher (Minecraft)'; plat='Minecraft'; exe=(Join-Path $env:LOCALAPPDATA 'Programs\Feather Launcher\Feather Launcher.exe'); hint='javaw' }
     )
     foreach ($mc in $mcCandidates) {
       if ($mc.exe -and (Test-Path -LiteralPath $mc.exe) -and -not $seenNames.ContainsKey($mc.name.ToLower())) {
@@ -1395,50 +1427,104 @@ function Get-DiscoveredGames {
         $games += $obj; $map[$mc.id] = $obj; $seenNames[$mc.name.ToLower()] = $true
       }
     }
+    $rbVersions = Join-Path $env:LOCALAPPDATA 'Roblox\Versions'
+    if (Test-Path -LiteralPath $rbVersions) {
+      $rbExe = Get-ChildItem -LiteralPath $rbVersions -Filter 'RobloxPlayerBeta.exe' -Recurse -Depth 2 -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+      if ($rbExe -and -not $seenNames.ContainsKey('roblox')) {
+        $obj = [PSCustomObject]@{ id='roblox'; name='Roblox'; platform='Roblox'; sizeGB=1.2; lastPlayed=''; lastUnix=118; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$rbExe.FullName; launchArg=''; installDir=(Split-Path -Parent $rbExe.FullName); procHint='RobloxPlayerBeta'; isCustom=$false; accent='#7b8fa8' }
+        $games += $obj; $map['roblox'] = $obj; $seenNames['roblox'] = $true
+      }
+    }
   } catch {}
 
-  # 5. Android Emulators (BlueStacks 5 / LDPlayer)
+  # 6. Android Emulators (BlueStacks 5 / LDPlayer any version across drives + Registry)
   try {
     $bsExe = 'C:\Program Files\BlueStacks_nxt\HD-Player.exe'
     if (Test-Path -LiteralPath $bsExe) {
       $obj = [PSCustomObject]@{ id='bluestacks5'; name='BlueStacks 5'; platform='Android PC'; sizeGB=25.0; lastPlayed=''; lastUnix=110; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$bsExe; launchArg=''; installDir='C:\Program Files\BlueStacks_nxt'; procHint='HD-Player'; isCustom=$false; accent='#6e8ea6' }
       $games += $obj; $map['bluestacks5'] = $obj; $seenNames['bluestacks 5'] = $true
     }
-    foreach ($ldBase in @('C:\LDPlayer','D:\LDPlayer','C:\Program Files\LDPlayer','C:\Program Files (x86)\LDPlayer')) {
-      if (-not (Test-Path -LiteralPath $ldBase)) { continue }
+    $ldDirs = @()
+    foreach ($drv in $fixedRoots) {
+      foreach ($sub in @("$drv\LDPlayer","$drv\Program Files\LDPlayer","$drv\Program Files (x86)\LDPlayer")) {
+        if (Test-Path -LiteralPath $sub) { $ldDirs += $sub }
+      }
+    }
+    foreach ($ldBase in $ldDirs) {
       $ldExe = Get-ChildItem -LiteralPath $ldBase -Filter 'dnplayer.exe' -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 1
       if ($ldExe -and -not $seenNames.ContainsKey('ldplayer')) {
         $ldDir = Split-Path -Parent $ldExe.FullName
-        $obj = [PSCustomObject]@{ id='ldplayer'; name='LDPlayer'; platform='Android PC'; sizeGB=[math]::Round(([DiskMapEngine]::GetFolderSizeFast($ldDir, 400))/1GB,2); lastPlayed=''; lastUnix=112; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$ldExe.FullName; launchArg=''; installDir=$ldDir; procHint='dnplayer'; isCustom=$false; accent='#b89a5a' }
-        $games += $obj; $map['ldplayer'] = $obj; $seenNames['ldplayer'] = $true
+        $ldTitle = Split-Path -Leaf $ldDir
+        if ([string]::IsNullOrWhiteSpace($ldTitle) -or $ldTitle -notmatch 'LDPlayer') { $ldTitle = 'LDPlayer' }
+        $obj = [PSCustomObject]@{ id='ldplayer'; name=$ldTitle; platform='Android PC'; sizeGB=[math]::Round(([DiskMapEngine]::GetFolderSizeFast($ldDir, 400))/1GB,2); lastPlayed=''; lastUnix=112; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$ldExe.FullName; launchArg=''; installDir=$ldDir; procHint='dnplayer'; isCustom=$false; accent='#b89a5a' }
+        $games += $obj; $map['ldplayer'] = $obj; $seenNames['ldplayer'] = $true; $seenNames[$ldTitle.ToLower()] = $true
         break
       }
     }
   } catch {}
 
-  # 6. Desktop "Juegos" / "Games" shortcut folders (.lnk)
+  # 7. Desktop "Juegos" / "Games" folders (.lnk + .url) AND known game/emulator shortcuts directly on Desktop
   try {
-    $sh = $null
-    foreach ($jDir in @((Join-Path $desktopPath 'Juegos'), (Join-Path $desktopPath 'Games'))) {
-      if (-not (Test-Path -LiteralPath $jDir -PathType Container)) { continue }
-      if (-not $sh) { $sh = New-Object -ComObject WScript.Shell }
-      Get-ChildItem -LiteralPath $jDir -Filter '*.lnk' -ErrorAction SilentlyContinue | Select-Object -First 20 | ForEach-Object {
-        try {
-          $lnk = $sh.CreateShortcut($_.FullName)
+    $sh = New-Object -ComObject WScript.Shell
+    $publicDesk = [Environment]::GetFolderPath('CommonDesktopDirectory')
+    $gameShortcutFolders = @()
+    foreach ($dk in @($desktopPath, $publicDesk)) {
+      if (-not $dk -or -not (Test-Path -LiteralPath $dk)) { continue }
+      foreach ($subName in @('Juegos','Games')) {
+        $cand = Join-Path $dk $subName
+        if (Test-Path -LiteralPath $cand -PathType Container) { $gameShortcutFolders += $cand }
+      }
+    }
+
+    $addShortcutFile = {
+      param($fileObj, $sourceLabel)
+      try {
+        $gName = ([string]$fileObj.BaseName).Trim()
+        if ([string]::IsNullOrWhiteSpace($gName) -or $seenNames.ContainsKey($gName.ToLower())) { return }
+        if ($gName -match '^(LDMultiPlayer|Uninstall|Desinstalar|Readme|Manual|Setup)') { return }
+        $ext = ([string]$fileObj.Extension).ToLower()
+        if ($ext -eq '.lnk') {
+          $lnk = $sh.CreateShortcut($fileObj.FullName)
           $tgt = ([string]$lnk.TargetPath).Trim()
           if ([string]::IsNullOrWhiteSpace($tgt) -or -not (Test-Path -LiteralPath $tgt) -or $tgt -notmatch '\.exe$') { return }
-          $gName = ([string]$_.BaseName).Trim()
-          if ([string]::IsNullOrWhiteSpace($gName) -or $seenNames.ContainsKey($gName.ToLower())) { return }
           $id = 'lnk_' + ($gName.ToLower() -replace '[^a-z0-9]','')
           $pHint = ''; try { $pHint = [System.IO.Path]::GetFileNameWithoutExtension($tgt) } catch {}
-          $obj = [PSCustomObject]@{ id=$id; name=$gName; platform='Acceso directo'; sizeGB=0; lastPlayed=''; lastUnix=105; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$tgt; launchArg=([string]$lnk.Arguments).Trim(); installDir=(Split-Path -Parent $tgt); procHint=$pHint; isCustom=$false; accent='#7da699' }
+          if ($gName -match 'LDPlayer' -and $seenNames.ContainsKey('ldplayer')) { return }
+          $obj = [PSCustomObject]@{ id=$id; name=$gName; platform=$sourceLabel; sizeGB=0; lastPlayed=''; lastUnix=108; hasCover=$false; coverPath=''; launchType='exe'; launchExe=$tgt; launchArg=([string]$lnk.Arguments).Trim(); installDir=(Split-Path -Parent $tgt); procHint=$pHint; isCustom=$false; accent='#7da699' }
           $games += $obj; $map[$id] = $obj; $seenNames[$gName.ToLower()] = $true
-        } catch {}
-      }
+          if ($gName -match 'LDPlayer') { $seenNames['ldplayer'] = $true }
+        } elseif ($ext -eq '.url') {
+          $rawUrl = [System.IO.File]::ReadAllText($fileObj.FullName, [System.Text.Encoding]::UTF8)
+          if ($rawUrl -match '(?im)^URL\s*=\s*(.+)$') {
+            $u = $Matches[1].Trim()
+            if ($u -match '^(steam|com\.epicgames\.launcher|uplay|origin|battlenet|roblox-player|xbox)://') {
+              $id = 'url_' + ($gName.ToLower() -replace '[^a-z0-9]','')
+              $obj = [PSCustomObject]@{ id=$id; name=$gName; platform=$sourceLabel; sizeGB=0; lastPlayed=''; lastUnix=107; hasCover=$false; coverPath=''; launchType='uri'; launchExe=''; launchArg=$u; installDir=''; procHint=''; isCustom=$false; accent='#7da699' }
+              $games += $obj; $map[$id] = $obj; $seenNames[$gName.ToLower()] = $true
+            }
+          }
+        }
+      } catch {}
+    }
+
+    # Scan everything inside Desktop\Juegos or Desktop\Games
+    foreach ($jf in ($gameShortcutFolders | Select-Object -Unique)) {
+      Get-ChildItem -LiteralPath $jf -Recurse -Depth 2 -ErrorAction SilentlyContinue |
+        Where-Object { -not $_.PSIsContainer -and $_.Extension -in @('.lnk','.url') } |
+        Select-Object -First 25 | ForEach-Object { . $addShortcutFile $_ 'Carpeta Juegos' }
+    }
+
+    # Scan top-level Desktop for game .url protocols or known game/emulator .lnk shortcuts (e.g. LDPlayer 14, Minecraft, Roblox, Genshin...)
+    $knownDeskPattern = 'LDPlayer|BlueStacks|MuMu|GameLoop|Minecraft|TLauncher|SKlauncher|Prism|Lunar|Roblox|Fortnite|Valorant|League of Legends|Genshin|Honkai|Zenless|Wuthering|GTA|Grand Theft Auto|Counter-Strike|CS2|Apex|Warzone|Call of Duty|EA FC|FIFA|PES|eFootball|Rocket League|Terraria|Stardew|Hollow Knight|Elden Ring|Cyberpunk|Witcher|Overwatch|Diablo|World of Warcraft|Dota|PUBG|Free Fire'
+    foreach ($dk in @($desktopPath, $publicDesk)) {
+      if (-not $dk -or -not (Test-Path -LiteralPath $dk)) { continue }
+      Get-ChildItem -LiteralPath $dk -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Extension -eq '.url' -or ($_.Extension -eq '.lnk' -and $_.BaseName -match $knownDeskPattern) } |
+        Select-Object -First 25 | ForEach-Object { . $addShortcutFile $_ 'Escritorio' }
     }
   } catch {}
 
-  # 7. Custom user-added games
+  # 8. Custom user-added games
   try {
     foreach ($cg in @(Get-CustomGames)) {
       if (-not $cg -or -not $cg.id -or -not $cg.exe -or -not (Test-Path -LiteralPath ([string]$cg.exe))) { continue }
