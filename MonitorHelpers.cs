@@ -1,0 +1,344 @@
+using System;
+using System.IO;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+
+public class PowerOverlayApi {
+  [DllImport("powrprof.dll", EntryPoint = "PowerGetActualOverlayScheme")]
+  public static extern uint PowerGetActualOverlayScheme(out Guid activeOverlayGuid);
+
+  [DllImport("powrprof.dll", EntryPoint = "PowerSetActiveOverlayScheme")]
+  public static extern uint PowerSetActiveOverlayScheme(Guid overlaySchemeGuid);
+
+  [DllImport("kernel32.dll")]
+  static extern ulong GetTickCount64();
+
+  public static int GetUptimeSeconds() {
+    try {
+      return (int)(GetTickCount64() / 1000UL);
+    } catch {
+      return 0;
+    }
+  }
+}
+
+public class BigFileItem {
+  public string Name;
+  public string Path;
+  public string Dir;
+  public long Bytes;
+}
+
+public class DiskEntryItem {
+  public string Name;
+  public string Path;
+  public bool IsDir;
+  public long Bytes;
+}
+
+public static class DiskMapEngine {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct WIN32_FIND_DATA {
+    public uint dwFileAttributes;
+    public System.Runtime.InteropServices.ComTypes.FILETIME ftCreationTime;
+    public System.Runtime.InteropServices.ComTypes.FILETIME ftLastAccessTime;
+    public System.Runtime.InteropServices.ComTypes.FILETIME ftLastWriteTime;
+    public uint nFileSizeHigh;
+    public uint nFileSizeLow;
+    public uint dwReserved0;
+    public uint dwReserved1;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+    public string cFileName;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)]
+    public string cAlternateFileName;
+  }
+
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern IntPtr FindFirstFileEx(string lpFileName, int fInfoLevelId, out WIN32_FIND_DATA lpFindFileData, int fSearchOp, IntPtr lpSearchFilter, int dwAdditionalFlags);
+
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool FindNextFile(IntPtr hFindFile, out WIN32_FIND_DATA lpFindFileData);
+
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool FindClose(IntPtr hFindFile);
+
+  const uint FILE_ATTRIBUTE_DIRECTORY = 0x10;
+  const uint FILE_ATTRIBUTE_REPARSE_POINT = 0x400;
+  static readonly IntPtr INVALID_HANDLE = new IntPtr(-1);
+
+  static readonly object _lock = new object();
+  static ConcurrentDictionary<string, long> _dirSizes = new ConcurrentDictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+  static ConcurrentBag<BigFileItem> _bigFiles = new ConcurrentBag<BigFileItem>();
+
+  public static volatile bool IsScanning = false;
+  public static volatile bool HasResult = false;
+  public static string CurrentRoot = "C:\\";
+  public static long ScannedBytes = 0;
+  public static int ScannedDirs = 0;
+  public static long ElapsedMs = 0;
+  public static string LastFinished = "";
+
+  static string Norm(string p) {
+    if (string.IsNullOrEmpty(p)) return "C:\\";
+    string s = p.Trim();
+    if (s.Length == 2 && s[1] == ':') s += "\\";
+    if (s.Length > 3 && s.EndsWith("\\")) s = s.TrimEnd('\\');
+    return s;
+  }
+
+  static long ScanNodeRecursive(string dir) {
+    long ownFiles = 0;
+    var subDirs = new List<string>();
+    WIN32_FIND_DATA data;
+    string pattern = dir.EndsWith("\\") ? (dir + "*") : (dir + "\\*");
+    if (!pattern.StartsWith("\\\\?\\")) pattern = "\\\\?\\" + pattern;
+
+    IntPtr h = FindFirstFileEx(pattern, 1, out data, 0, IntPtr.Zero, 2);
+    if (h != INVALID_HANDLE) {
+      try {
+        do {
+          string name = data.cFileName;
+          if (name == "." || name == "..") continue;
+          if ((data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) continue;
+          string full = dir.EndsWith("\\") ? (dir + name) : (dir + "\\" + name);
+          if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+            subDirs.Add(full);
+          } else {
+            long sz = ((long)data.nFileSizeHigh << 32) | (long)data.nFileSizeLow;
+            ownFiles += sz;
+            if (sz >= 200L * 1024L * 1024L) {
+              _bigFiles.Add(new BigFileItem { Name = name, Path = full, Dir = dir, Bytes = sz });
+            }
+          }
+        } while (FindNextFile(h, out data));
+      } finally {
+        FindClose(h);
+      }
+    }
+
+    if (ownFiles > 0) Interlocked.Add(ref ScannedBytes, ownFiles);
+    Interlocked.Increment(ref ScannedDirs);
+
+    long total = ownFiles;
+    for (int i = 0; i < subDirs.Count; i++) {
+      total += ScanNodeRecursive(subDirs[i]);
+    }
+    _dirSizes[Norm(dir)] = total;
+    return total;
+  }
+
+  public static bool StartScan(string rootPath) {
+    string root = Norm(rootPath);
+    lock (_lock) {
+      if (IsScanning) return false;
+      IsScanning = true;
+      HasResult = false;
+      CurrentRoot = root;
+      ScannedBytes = 0;
+      ScannedDirs = 0;
+      ElapsedMs = 0;
+    }
+
+    Task.Run(() => {
+      var sw = Stopwatch.StartNew();
+      _dirSizes = new ConcurrentDictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+      _bigFiles = new ConcurrentBag<BigFileItem>();
+
+      try {
+        long rootFiles = 0;
+        var level1 = new List<string>();
+        WIN32_FIND_DATA data;
+        string pattern = "\\\\?\\" + (root.EndsWith("\\") ? (root + "*") : (root + "\\*"));
+        IntPtr h = FindFirstFileEx(pattern, 1, out data, 0, IntPtr.Zero, 2);
+        if (h != INVALID_HANDLE) {
+          try {
+            do {
+              string name = data.cFileName;
+              if (name == "." || name == "..") continue;
+              if ((data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) continue;
+              string full = root.EndsWith("\\") ? (root + name) : (root + "\\" + name);
+              if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                level1.Add(full);
+              } else {
+                long sz = ((long)data.nFileSizeHigh << 32) | (long)data.nFileSizeLow;
+                rootFiles += sz;
+                if (sz >= 200L * 1024L * 1024L) {
+                  _bigFiles.Add(new BigFileItem { Name = name, Path = full, Dir = root, Bytes = sz });
+                }
+              }
+            } while (FindNextFile(h, out data));
+          } finally {
+            FindClose(h);
+          }
+        }
+        if (rootFiles > 0) Interlocked.Add(ref ScannedBytes, rootFiles);
+
+        var workItems = new List<string>();
+        var level1DirectFiles = new ConcurrentDictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        var level1Children = new ConcurrentDictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (string d1 in level1) {
+          long d1Files = 0;
+          var kids = new List<string>();
+          string p1 = "\\\\?\\" + d1 + "\\*";
+          IntPtr h1 = FindFirstFileEx(p1, 1, out data, 0, IntPtr.Zero, 2);
+          if (h1 != INVALID_HANDLE) {
+            try {
+              do {
+                string name = data.cFileName;
+                if (name == "." || name == "..") continue;
+                if ((data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) continue;
+                string full = d1 + "\\" + name;
+                if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                  kids.Add(full);
+                  workItems.Add(full);
+                } else {
+                  long sz = ((long)data.nFileSizeHigh << 32) | (long)data.nFileSizeLow;
+                  d1Files += sz;
+                  if (sz >= 200L * 1024L * 1024L) {
+                    _bigFiles.Add(new BigFileItem { Name = name, Path = full, Dir = d1, Bytes = sz });
+                  }
+                }
+              } while (FindNextFile(h1, out data));
+            } finally {
+              FindClose(h1);
+            }
+          }
+          if (d1Files > 0) Interlocked.Add(ref ScannedBytes, d1Files);
+          level1DirectFiles[Norm(d1)] = d1Files;
+          level1Children[Norm(d1)] = kids;
+        }
+
+        int dop = Math.Max(4, Math.Min(12, Environment.ProcessorCount));
+        Parallel.ForEach(workItems, new ParallelOptions { MaxDegreeOfParallelism = dop }, item => {
+          ScanNodeRecursive(item);
+        });
+
+        long grandTotal = rootFiles;
+        foreach (string d1 in level1) {
+          string key = Norm(d1);
+          long sum = level1DirectFiles.ContainsKey(key) ? level1DirectFiles[key] : 0;
+          List<string> kids;
+          if (level1Children.TryGetValue(key, out kids)) {
+            foreach (string k in kids) {
+              long ks;
+              if (_dirSizes.TryGetValue(Norm(k), out ks)) sum += ks;
+            }
+          }
+          _dirSizes[key] = sum;
+          grandTotal += sum;
+        }
+        _dirSizes[root] = grandTotal;
+        HasResult = true;
+        LastFinished = DateTime.Now.ToString("HH:mm:ss");
+      } catch {}
+      finally {
+        sw.Stop();
+        ElapsedMs = sw.ElapsedMilliseconds;
+        IsScanning = false;
+      }
+    });
+
+    return true;
+  }
+
+  public static List<DiskEntryItem> Browse(string targetDir) {
+    string dir = Norm(targetDir);
+    var list = new List<DiskEntryItem>();
+    WIN32_FIND_DATA data;
+    string pattern = "\\\\?\\" + (dir.EndsWith("\\") ? (dir + "*") : (dir + "\\*"));
+    IntPtr h = FindFirstFileEx(pattern, 1, out data, 0, IntPtr.Zero, 2);
+    if (h != INVALID_HANDLE) {
+      try {
+        do {
+          string name = data.cFileName;
+          if (name == "." || name == "..") continue;
+          if ((data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) continue;
+          string full = dir.EndsWith("\\") ? (dir + name) : (dir + "\\" + name);
+          if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+            long sz;
+            if (!_dirSizes.TryGetValue(Norm(full), out sz)) sz = 0;
+            list.Add(new DiskEntryItem { Name = name, Path = full, IsDir = true, Bytes = sz });
+          } else {
+            long sz = ((long)data.nFileSizeHigh << 32) | (long)data.nFileSizeLow;
+            list.Add(new DiskEntryItem { Name = name, Path = full, IsDir = false, Bytes = sz });
+          }
+        } while (FindNextFile(h, out data));
+      } finally {
+        FindClose(h);
+      }
+    }
+    list.Sort((a, b) => b.Bytes.CompareTo(a.Bytes));
+    if (list.Count > 40) list = list.GetRange(0, 40);
+    return list;
+  }
+
+  public static long GetCachedDirSize(string targetDir) {
+    long sz;
+    if (_dirSizes.TryGetValue(Norm(targetDir), out sz)) return sz;
+    return 0;
+  }
+
+  public static List<BigFileItem> GetTopBigFiles(int maxCount) {
+    var arr = new List<BigFileItem>(_bigFiles);
+    arr.Sort((a, b) => b.Bytes.CompareTo(a.Bytes));
+    if (arr.Count > maxCount) arr = arr.GetRange(0, maxCount);
+    return arr;
+  }
+
+  public static long GetFolderSizeFast(string rootDir, int maxMs) {
+    if (string.IsNullOrEmpty(rootDir) || !Directory.Exists(rootDir)) return 0;
+    var sw = Stopwatch.StartNew();
+    long total = 0;
+    var stack = new Stack<string>(128);
+    stack.Push(rootDir);
+    WIN32_FIND_DATA data;
+    while (stack.Count > 0) {
+      if (sw.ElapsedMilliseconds > maxMs) break;
+      string dir = stack.Pop();
+      string pattern = dir.EndsWith("\\") ? (dir + "*") : (dir + "\\*");
+      if (!pattern.StartsWith("\\\\?\\")) pattern = "\\\\?\\" + pattern;
+      IntPtr h = FindFirstFileEx(pattern, 1, out data, 0, IntPtr.Zero, 2);
+      if (h == INVALID_HANDLE) continue;
+      try {
+        do {
+          string name = data.cFileName;
+          if (name == "." || name == "..") continue;
+          if ((data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) continue;
+          if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+            stack.Push(dir.EndsWith("\\") ? (dir + name) : (dir + "\\" + name));
+          } else {
+            total += ((long)data.nFileSizeHigh << 32) | (long)data.nFileSizeLow;
+          }
+        } while (FindNextFile(h, out data));
+      } finally {
+        FindClose(h);
+      }
+    }
+    return total;
+  }
+
+  public static int PingOnceMs(string host, int timeoutMs) {
+    try {
+      using (var p = new System.Net.NetworkInformation.Ping()) {
+        var r = p.Send(host, timeoutMs);
+        if (r != null && r.Status == System.Net.NetworkInformation.IPStatus.Success) {
+          return (int)r.RoundtripTime;
+        }
+      }
+    } catch {}
+    return -1;
+  }
+
+  public static int[] PingManyParallel(string[] hosts, int timeoutMs) {
+    var results = new int[hosts.Length];
+    Parallel.For(0, hosts.Length, i => {
+      results[i] = PingOnceMs(hosts[i], timeoutMs);
+    });
+    return results;
+  }
+}

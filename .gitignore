@@ -1,0 +1,6 @@
+dist/
+lib/MonitorHelpers.dll
+*.tmp
+*.log
+*.bak
+.vs/

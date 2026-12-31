@@ -1,0 +1,4054 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MonitorPC — Monitor y Optimizador</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #141517;
+      --surface: #1b1d20;
+      --surface-alt: #222529;
+      --border: #2a2d32;
+      --border-hover: #3c4047;
+      --text: #ecebe7;
+      --text-soft: #b8bcc4;
+      --muted: #7c818a;
+      --accent: #7da699;
+      --accent-soft: rgba(125, 166, 153, 0.14);
+      --accent-2: #909eb0;
+      --ok: #72a586;
+      --ok-bg: rgba(114, 165, 134, 0.13);
+      --warn: #c7a05d;
+      --warn-bg: rgba(199, 160, 93, 0.14);
+      --danger: #c47670;
+      --danger-bg: rgba(196, 118, 112, 0.14);
+      --track: #26292e;
+      --scroll-thumb: #353940;
+      --scroll-thumb-hover: #4e545e;
+    }
+
+    [data-theme="light"] {
+      color-scheme: light;
+      --bg: #f3f2ee;
+      --surface: #faf9f6;
+      --surface-alt: #eeede7;
+      --border: #e2e0d8;
+      --border-hover: #c9c6bc;
+      --text: #1e2022;
+      --text-soft: #4b4f54;
+      --muted: #7c8087;
+      --accent: #4d786b;
+      --accent-soft: rgba(77, 120, 107, 0.12);
+      --accent-2: #647485;
+      --ok: #46785c;
+      --ok-bg: rgba(70, 120, 92, 0.11);
+      --warn: #a67c37;
+      --warn-bg: rgba(166, 124, 55, 0.12);
+      --danger: #ad5a54;
+      --danger-bg: rgba(173, 90, 84, 0.12);
+      --track: #e6e4dc;
+      --scroll-thumb: #cdcac0;
+      --scroll-thumb-hover: #b2afa4;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      scrollbar-width: thin;
+      scrollbar-color: var(--scroll-thumb) transparent;
+    }
+
+    *::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    *::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    *::-webkit-scrollbar-thumb {
+      background: var(--scroll-thumb);
+      border-radius: 999px;
+    }
+
+    *::-webkit-scrollbar-thumb:hover {
+      background: var(--scroll-thumb-hover);
+    }
+
+    *::-webkit-scrollbar-button {
+      display: none;
+    }
+
+    body {
+      font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+      line-height: 1.4;
+      padding: clamp(0.55rem, 1.05vw, 0.9rem) clamp(0.65rem, 1.4vw, 1.25rem) clamp(0.75rem, 1.2vw, 1.1rem);
+      transition: background-color 0.2s ease, color 0.2s ease;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container { width: 100%; max-width: 1560px; margin: 0 auto; }
+
+    /* Compact Header */
+    .hero {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      padding-bottom: 0.7rem;
+      margin-bottom: 0.75rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .hero-left { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.45rem 0.9rem; }
+    h1 { font-size: 1.18rem; font-weight: 650; letter-spacing: -0.025em; }
+    .subtitle { color: var(--muted); font-size: 0.79rem; }
+    .hero-actions { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-soft);
+      font: inherit;
+      font-size: 0.75rem;
+      font-weight: 550;
+      padding: 0.33rem 0.68rem;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .btn:hover:not(:disabled) { border-color: var(--border-hover); color: var(--text); background: var(--surface-alt); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-warn { border-color: rgba(199, 160, 93, 0.45); background: var(--warn-bg); color: var(--warn); }
+    .btn-accent { border-color: rgba(125, 166, 153, 0.45); background: var(--accent-soft); color: var(--accent); }
+    .btn-accent:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
+    @keyframes spinRefresh { to { transform: rotate(360deg); } }
+    .btn.is-refreshing .refresh-svg { animation: spinRefresh 0.7s linear infinite; }
+
+    /* High-visibility Gamer Button */
+    .btn-gamer {
+      position: relative;
+      overflow: hidden;
+      appearance: none;
+      border: 1.5px solid #4ade80;
+      background: linear-gradient(135deg, #1b3a2e 0%, #1d2f3a 100%);
+      color: #ecfdf5;
+      font: inherit;
+      font-size: 0.78rem;
+      font-weight: 750;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 0.4rem 0.95rem;
+      border-radius: 9px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.48rem;
+      box-shadow: 0 0 0 1px rgba(74, 222, 128, 0.2), 0 4px 16px -4px rgba(52, 211, 153, 0.42);
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease, filter 0.2s ease;
+    }
+
+    [data-theme="light"] .btn-gamer {
+      border-color: #2f855a;
+      background: linear-gradient(135deg, #275845 0%, #244757 100%);
+      color: #f8fafc;
+      box-shadow: 0 4px 14px -4px rgba(47, 133, 90, 0.45);
+    }
+
+    .btn-gamer::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(115deg, transparent 20%, rgba(255, 255, 255, 0.22) 50%, transparent 80%);
+      transform: translateX(-130%);
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+
+    .btn-gamer:hover {
+      transform: translateY(-1px) scale(1.03);
+      border-color: #86efac;
+      box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.32), 0 6px 22px -4px rgba(52, 211, 153, 0.6);
+      filter: brightness(1.08);
+    }
+
+    .btn-gamer:hover::after { transform: translateX(130%); }
+    .btn-gamer:active { transform: scale(0.97); }
+
+    .btn-gamer svg {
+      color: #4ade80;
+      flex-shrink: 0;
+    }
+
+    .btn-gamer.is-active {
+      border-color: #fbbf24;
+      background: linear-gradient(135deg, #3f2e17 0%, #3a231c 100%);
+      color: #fef3c7;
+      box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.28), 0 4px 18px -4px rgba(251, 191, 36, 0.55);
+      animation: gamerActivePulse 2.2s ease-in-out infinite;
+    }
+
+    .btn-gamer.is-active svg { color: #fbbf24; }
+
+    @keyframes gamerActivePulse {
+      0%, 100% { box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.25), 0 4px 16px -4px rgba(251, 191, 36, 0.45); }
+      50% { box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.45), 0 6px 22px -2px rgba(251, 191, 36, 0.7); }
+    }
+
+    .btn-danger-sm {
+      appearance: none;
+      border: 1px solid rgba(196, 118, 112, 0.45);
+      background: var(--danger-bg);
+      color: var(--danger);
+      font: inherit;
+      font-size: 0.74rem;
+      font-weight: 650;
+      padding: 0.3rem 0.68rem;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+
+    .btn-danger-sm:hover:not(:disabled) { background: var(--danger); color: #fff; }
+    .btn-danger-sm:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.71rem;
+      font-weight: 600;
+      padding: 0.2rem 0.58rem;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .pill-ok { background: var(--ok-bg); color: var(--ok); }
+    .pill-warn { background: var(--warn-bg); color: var(--warn); }
+    .pill-danger { background: var(--danger-bg); color: var(--danger); }
+    .pill-muted { background: var(--surface-alt); color: var(--muted); }
+
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .dot.pulse { animation: pulse 2s infinite; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    .offline-banner {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--warn);
+      color: var(--text-soft);
+      border-radius: 8px;
+      padding: 0.48rem 0.85rem;
+      font-size: 0.79rem;
+      margin-bottom: 0.75rem;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .offline-banner.visible { display: flex; }
+    .offline-banner code {
+      background: var(--surface-alt);
+      padding: 0.1rem 0.38rem;
+      border-radius: 4px;
+      font-size: 0.77rem;
+      color: var(--text);
+    }
+
+    /* 12-Col Asymmetric Hero Grid */
+    .grid-top {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 0.75rem;
+      margin-bottom: 0.7rem;
+      align-items: stretch;
+    }
+
+    .grid-bottom {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 0.75rem;
+    }
+
+    .col-3 { grid-column: span 3; }
+    .col-4 { grid-column: span 4; }
+    .col-5 { grid-column: span 5; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.95rem 1.05rem;
+      display: flex;
+      flex-direction: column;
+      transition: border-color 0.15s ease;
+    }
+
+    .card:hover { border-color: var(--border-hover); }
+    .card-focus { border-top: 2px solid var(--accent); }
+
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.65rem;
+      min-width: 0;
+    }
+
+    .card-head > .pill { flex-shrink: 0; }
+    .card-title-group { display: flex; align-items: center; gap: 0.55rem; min-width: 0; flex: 1; overflow: hidden; }
+    .card-title-group > div:not(.icon-box) { min-width: 0; flex: 1; overflow: hidden; }
+
+    .icon-box {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .card-focus .icon-box { background: var(--accent-soft); border-color: transparent; }
+
+    .card h2,
+    .side-card h2 {
+      font-size: 0.66rem;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--muted);
+      font-weight: 650;
+      line-height: 1.15;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .card-main {
+      font-size: 0.95rem;
+      font-weight: 640;
+      letter-spacing: -0.015em;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: block;
+    }
+
+    /* CPU Hero */
+    .cpu-hero-row { display: flex; align-items: center; gap: 1.05rem; margin-bottom: 0.7rem; }
+
+    .ring-lg {
+      --size: 74px;
+      width: var(--size);
+      height: var(--size);
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      position: relative;
+      background: conic-gradient(var(--ring-color) calc(var(--pct) * 1%), var(--track) 0);
+      transition: background 0.3s ease;
+    }
+
+    .ring-lg::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--surface); }
+    .ring-label-lg { position: relative; z-index: 1; font-size: 1.05rem; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+
+    .cpu-hero-meta { flex: 1; min-width: 0; }
+    .cpu-big-num { font-size: 1.65rem; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+    .cpu-big-num small { font-size: 0.76rem; font-weight: 500; color: var(--muted); margin-left: 0.3rem; letter-spacing: 0; }
+    .cpu-sub { font-size: 0.75rem; color: var(--muted); margin-top: 0.22rem; }
+
+    .cpu-stats-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.45rem; margin-bottom: 0.7rem; }
+    .cpu-stat-box { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0.55rem; }
+    .cpu-stat-box span { display: block; font-size: 0.65rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .cpu-stat-box strong { font-size: 0.84rem; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--text); }
+
+    .spark-wrap { margin-top: auto; padding-top: 0.55rem; border-top: 1px solid var(--border); }
+    .spark-header { display: flex; justify-content: space-between; font-size: 0.69rem; color: var(--muted); margin-bottom: 0.25rem; }
+    .spark-svg { width: 100%; height: 64px; display: block; overflow: visible; }
+
+    /* Processes Hero Table */
+    .proc-controls { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+
+    .search-input {
+      appearance: none;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      color: var(--text);
+      font: inherit;
+      font-size: 0.74rem;
+      padding: 0.26rem 0.58rem;
+      width: 130px;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    .search-input::placeholder { color: var(--muted); }
+    .search-input:focus { border-color: var(--accent); }
+
+    .mini-switch {
+      display: inline-flex;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .mini-switch button {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.69rem;
+      font-weight: 650;
+      padding: 0.18rem 0.52rem;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+
+    .mini-switch button.active { background: var(--surface); color: var(--text); }
+
+    .proc-table-head {
+      display: grid;
+      grid-template-columns: 1fr 64px 72px 24px;
+      gap: 0.45rem;
+      padding: 0 0.2rem 0.35rem;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.66rem;
+      font-weight: 650;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .proc-table-head span:nth-child(2),
+    .proc-table-head span:nth-child(3) { text-align: right; }
+
+    .proc-list {
+      display: grid;
+      gap: 0.32rem;
+      margin-top: 0.4rem;
+      flex: 1;
+      max-height: 215px;
+      overflow-y: auto;
+      align-content: start;
+    }
+
+    .proc-row {
+      display: grid;
+      grid-template-columns: 1fr 64px 72px 24px;
+      gap: 0.14rem 0.45rem;
+      align-items: center;
+      padding: 0.14rem 0.2rem;
+      border-radius: 6px;
+      transition: background-color 0.12s ease;
+    }
+
+    .proc-row:hover { background: var(--surface-alt); }
+
+    .proc-name {
+      font-size: 0.8rem;
+      font-weight: 580;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .proc-name small { color: var(--muted); font-weight: 450; margin-left: 0.25rem; font-size: 0.71rem; }
+
+    .proc-desc {
+      display: block;
+      font-size: 0.69rem;
+      font-weight: 450;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 0.04rem;
+    }
+
+    .proc-metric { text-align: right; font-size: 0.77rem; font-weight: 550; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+    .proc-metric.primary { color: var(--text); font-weight: 680; }
+
+    .kill-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      width: 21px;
+      height: 21px;
+      border-radius: 5px;
+      font-size: 0.65rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      justify-self: end;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .kill-btn:hover { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); }
+    .sys-shield { font-size: 0.62rem; color: var(--muted); justify-self: end; opacity: 0.7; user-select: none; }
+    .hover-hint { font-size: 0.67rem; color: var(--muted); margin-left: 0.35rem; }
+
+    .proc-bar { grid-column: 1 / -1; height: 3px; background: var(--track); border-radius: 999px; overflow: hidden; }
+    .proc-bar-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.35s ease; }
+
+    /* Compact Sidebar (RAM + Disk/Health) */
+    .side-stack { display: flex; flex-direction: column; gap: 0.75rem; }
+    .side-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.85rem 0.95rem;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      overflow: hidden;
+      transition: border-color 0.15s ease;
+    }
+    .side-card:hover { border-color: var(--border-hover); }
+
+    .bar-track { height: 6px; background: var(--track); border-radius: 999px; overflow: hidden; margin: 0.45rem 0 0.35rem; }
+    .bar-fill { height: 100%; border-radius: 999px; background: var(--accent-2); transition: width 0.3s ease, background-color 0.3s ease; }
+    .bar-meta { display: flex; justify-content: space-between; font-size: 0.74rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .bar-meta strong { color: var(--text-soft); font-weight: 600; }
+
+    .mini-kv {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 0.42rem 0.55rem;
+      margin-top: 0.55rem;
+      padding-top: 0.55rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .mini-kv > div { min-width: 0; }
+    .mini-kv > div > span {
+      display: block;
+      font-size: 0.65rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mini-kv > div > span span { display: inline; }
+    .mini-kv > div > strong {
+      font-size: 0.74rem;
+      font-weight: 560;
+      color: var(--text-soft);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: block;
+    }
+
+    /* Action Log Bar */
+    .action-log {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--border-hover);
+      border-radius: 9px;
+      padding: 0.48rem 0.9rem;
+      margin-bottom: 0.7rem;
+      font-size: 0.78rem;
+      color: var(--text-soft);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .action-log.ok { border-left-color: var(--ok); }
+    .action-log.warn { border-left-color: var(--warn); }
+    .action-log.err { border-left-color: var(--danger); }
+    .action-log.busy { border-left-color: var(--accent); }
+    .action-log-time { font-size: 0.71rem; color: var(--muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+    /* Optimization Controls */
+    .opt-group { margin-bottom: 0.72rem; }
+    .opt-group:last-child { margin-bottom: 0; }
+
+    .opt-label {
+      font-size: 0.71rem;
+      font-weight: 550;
+      color: var(--muted);
+      margin-bottom: 0.35rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .seg-control {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.2rem;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      padding: 0.18rem;
+      border-radius: 8px;
+    }
+
+    .seg-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.74rem;
+      font-weight: 550;
+      padding: 0.38rem 0.3rem;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .seg-btn:hover:not(:disabled) { color: var(--text); }
+    .seg-btn.active { background: var(--surface); border-color: var(--border-hover); color: var(--text); font-weight: 650; }
+
+    .action-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.48rem; }
+
+    .action-btn {
+      appearance: none;
+      text-align: left;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 0.62rem 0.76rem;
+      color: var(--text);
+      font: inherit;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .action-btn:hover:not(:disabled) { border-color: var(--accent); background: var(--surface); }
+    .action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .action-btn-title {
+      font-size: 0.8rem;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.3rem;
+    }
+
+    .action-btn-sub { font-size: 0.7rem; color: var(--muted); margin-top: 0.12rem; }
+    .lock-tag { font-size: 0.6rem; font-weight: 600; padding: 0.06rem 0.32rem; border-radius: 4px; background: var(--warn-bg); color: var(--warn); }
+
+    /* Insights (larger & crisp) */
+    .insights-stack { display: grid; gap: 0.55rem; flex: 1; }
+    .insight {
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      border-radius: 10px;
+      padding: 0.72rem 0.9rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .insight-top { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; margin-bottom: 0.25rem; }
+    .insight-tag {
+      font-size: 0.69rem;
+      font-weight: 650;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 0.14rem 0.5rem;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+    .tag-ok { color: var(--ok); background: var(--ok-bg); }
+    .tag-warn { color: var(--warn); background: var(--warn-bg); }
+    .tag-danger { color: var(--danger); background: var(--danger-bg); }
+    .tag-info { color: var(--accent); background: var(--accent-soft); }
+    .insight h3 { font-size: 0.94rem; font-weight: 640; color: var(--text); letter-spacing: -0.01em; }
+    .insight p { font-size: 0.83rem; color: var(--text-soft); line-height: 1.45; }
+
+    /* Shared Matte Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(10, 11, 13, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1.25rem;
+      z-index: 1000;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 820px;
+      max-height: 84vh;
+      background: var(--surface);
+      border: 1px solid var(--border-hover);
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .modal-md { max-width: 660px; }
+
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.95rem 1.2rem;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .modal-head h2 { font-size: 1.02rem; font-weight: 650; letter-spacing: -0.015em; }
+
+    .modal-sub {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.65rem;
+      padding: 0.62rem 1.2rem;
+      background: var(--surface-alt);
+      border-bottom: 1px solid var(--border);
+      font-size: 0.78rem;
+      flex-wrap: wrap;
+    }
+
+    .modal-body { padding: 0.85rem 1.2rem 1.1rem; overflow-y: auto; flex: 1; }
+
+    .chip-group { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+
+    .chip-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.73rem;
+      font-weight: 600;
+      padding: 0.26rem 0.62rem;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+
+    .chip-btn.active { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+    .chip-btn:hover { color: var(--text); }
+
+    /* Modal List Rows */
+    .breadcrumbs { display: flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; min-width: 0; }
+    .crumb { appearance: none; border: none; background: transparent; color: var(--text-soft); font: inherit; font-weight: 600; cursor: pointer; padding: 0.14rem 0.35rem; border-radius: 5px; }
+    .crumb:hover { background: var(--surface); color: var(--text); }
+    .crumb-sep { color: var(--muted); }
+
+    .scan-progress { padding: 1.75rem 0.5rem; text-align: center; }
+    .scan-progress strong { font-size: 0.96rem; display: block; margin-bottom: 0.3rem; }
+    .scan-progress p { font-size: 0.8rem; color: var(--muted); margin-bottom: 0.85rem; }
+
+    .disk-row {
+      display: grid;
+      grid-template-columns: 1fr 86px 52px 30px;
+      gap: 0.2rem 0.6rem;
+      align-items: center;
+      padding: 0.48rem 0.45rem;
+      border-radius: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .disk-row:last-child { border-bottom: none; }
+    .disk-row.clickable { cursor: pointer; }
+    .disk-row:hover { background: var(--surface-alt); }
+    .disk-row-name { font-size: 0.84rem; font-weight: 560; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .disk-row-tag { font-size: 0.64rem; font-weight: 600; color: var(--muted); background: var(--surface-alt); border: 1px solid var(--border); padding: 0.06rem 0.36rem; border-radius: 4px; margin-right: 0.42rem; }
+    .disk-row-size { text-align: right; font-size: 0.83rem; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+    .disk-row-pct { text-align: right; font-size: 0.74rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .disk-bar { grid-column: 1 / -1; height: 4px; background: var(--track); border-radius: 999px; overflow: hidden; margin-top: 0.14rem; }
+    .disk-bar-fill { height: 100%; background: var(--accent); border-radius: 999px; }
+    .disk-bar-fill.file { background: var(--warn); }
+
+    .open-ext-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-soft);
+      width: 26px;
+      height: 24px;
+      border-radius: 6px;
+      font-size: 0.74rem;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+    }
+
+    .open-ext-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* Close Apps Modal Rows */
+    .close-row {
+      display: grid;
+      grid-template-columns: 20px 1fr 82px auto;
+      gap: 0.65rem;
+      align-items: center;
+      padding: 0.52rem 0.45rem;
+      border-bottom: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    .close-row:last-child { border-bottom: none; }
+    .close-row:hover { background: var(--surface-alt); }
+    .close-row input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+    .bg-tag { font-size: 0.65rem; font-weight: 600; padding: 0.08rem 0.44rem; border-radius: 999px; background: var(--warn-bg); color: var(--warn); margin-left: 0.4rem; }
+
+    .close-one-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-soft);
+      font: inherit;
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 0.24rem 0.62rem;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .close-one-btn:hover { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); }
+
+    /* Startup Modal Rows */
+    .startup-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.85rem;
+      padding: 0.55rem 0.45rem;
+      border-bottom: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    .startup-row:last-child { border-bottom: none; }
+    .startup-row:hover { background: var(--surface-alt); }
+
+    .toggle-pill {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.74rem;
+      font-weight: 650;
+      padding: 0.26rem 0.7rem;
+      border-radius: 999px;
+      cursor: pointer;
+      flex-shrink: 0;
+      min-width: 76px;
+    }
+
+    .toggle-pill.on { background: var(--ok-bg); border-color: rgba(114, 165, 134, 0.4); color: var(--ok); }
+    .toggle-pill:hover { border-color: var(--border-hover); }
+
+    /* Network Test Modal Cards */
+    .net-panel {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 0.78rem 0.95rem;
+      margin-bottom: 0.7rem;
+    }
+
+    .net-panel:last-child { margin-bottom: 0; }
+
+    .net-panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 0.55rem;
+    }
+
+    .net-panel-head h3 { font-size: 0.92rem; font-weight: 640; }
+
+    .ping-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; margin-bottom: 0.65rem; }
+    .ping-cell { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 0.65rem 0.6rem; text-align: center; }
+    .ping-cell span { display: block; font-size: 0.72rem; color: var(--muted); }
+    .ping-cell strong { font-size: 1.2rem; font-weight: 700; font-variant-numeric: tabular-nums; display: block; margin: 0.15rem 0; }
+
+    .speed-card { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+    .speed-big { font-size: 1.75rem; font-weight: 700; color: var(--ok); font-variant-numeric: tabular-nums; letter-spacing: -0.025em; }
+
+    .net-stats-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.45rem;
+      margin: 0.55rem 0;
+    }
+
+    .net-stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.4rem 0.55rem;
+      text-align: center;
+    }
+
+    .net-stat span { display: block; font-size: 0.65rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .net-stat strong { font-size: 0.88rem; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--text); }
+
+    .net-spark {
+      width: 100%;
+      height: 44px;
+      display: block;
+      margin-top: 0.45rem;
+      overflow: visible;
+    }
+
+    /* Game Mode Console Hub (PlayStation 5 / Xbox Series X matte style) */
+    .modal-lg { max-width: min(1040px, 96vw); }
+
+    .game-console-stage {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      padding: 0.55rem 0.25rem 0.75rem;
+      margin-bottom: 0.85rem;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+
+    .game-stage-bg {
+      position: absolute;
+      inset: -24px;
+      background-size: cover;
+      background-position: center;
+      filter: blur(28px) saturate(0.7);
+      opacity: 0;
+      transition: opacity 0.45s ease;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .game-stage-bg.visible { opacity: 0.18; }
+
+    .game-stage-vignette {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse at center, transparent 15%, var(--surface) 100%);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .game-carousel-wrap {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      grid-template-columns: 46px minmax(0, 1fr) 46px;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 0 0.35rem;
+    }
+
+    .carousel-arrow {
+      position: relative;
+      z-index: 6;
+      width: 38px;
+      height: 38px;
+      justify-self: center;
+      border-radius: 50%;
+      border: 1px solid var(--border-hover);
+      background: rgba(20, 21, 23, 0.86);
+      color: var(--text);
+      font-size: 1.25rem;
+      line-height: 1;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, background-color 0.18s ease, opacity 0.2s ease;
+    }
+
+    [data-theme="light"] .carousel-arrow {
+      background: rgba(250, 249, 246, 0.92);
+    }
+
+    .carousel-arrow:hover:not(:disabled) {
+      border-color: var(--accent);
+      background: var(--surface);
+      transform: scale(1.08);
+    }
+
+    .carousel-arrow:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+
+    .carousel-arrow:disabled {
+      opacity: 0.22;
+      cursor: default;
+      border-color: var(--border);
+    }
+
+    .game-shelf {
+      display: flex;
+      gap: 0.95rem;
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding: 0.9rem 1.15rem 1rem;
+      scroll-behavior: smooth;
+      scrollbar-width: none;
+      width: 100%;
+    }
+
+    .game-shelf::-webkit-scrollbar { display: none; }
+
+    .game-tile {
+      position: relative;
+      flex: 0 0 132px;
+      aspect-ratio: 2 / 3;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 2px solid var(--border);
+      background: var(--surface);
+      cursor: pointer;
+      scroll-snap-align: center;
+      opacity: 0.68;
+      filter: saturate(0.8);
+      transform: scale(0.96);
+      transition:
+        transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.28s ease,
+        filter 0.28s ease,
+        border-color 0.24s ease,
+        box-shadow 0.3s ease;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      text-align: left;
+      padding: 0;
+    }
+
+    .game-tile:hover {
+      opacity: 0.96;
+      filter: saturate(1);
+      transform: scale(1.03) translateY(-3px);
+      border-color: var(--border-hover);
+    }
+
+    .game-tile.selected {
+      opacity: 1;
+      filter: saturate(1.06);
+      transform: scale(1.09) translateY(-6px);
+      border-color: var(--accent);
+      z-index: 4;
+      animation: consoleFocusGlow 2.6s ease-in-out infinite;
+    }
+
+    /* Subtle PS5 / Xbox sheen sweep when focused */
+    .game-tile::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(120deg, transparent 25%, rgba(255, 255, 255, 0.16) 50%, transparent 75%);
+      transform: translateX(-130%);
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    .game-tile.selected::after {
+      animation: tileSheen 0.75s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes tileSheen {
+      from { transform: translateX(-130%); }
+      to { transform: translateX(130%); }
+    }
+
+    @keyframes consoleFocusGlow {
+      0%, 100% { box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.65), 0 0 0 2px rgba(125, 166, 153, 0.35); }
+      50% { box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.72), 0 0 0 4px rgba(125, 166, 153, 0.6); }
+    }
+
+    @keyframes consoleFadeUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .spotlight-anim {
+      animation: consoleFadeUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .game-tile img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .game-tile.selected img { transform: scale(1.05); }
+
+    .game-tile-fallback {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 0.8rem;
+      text-align: center;
+      background: var(--surface-alt);
+    }
+
+    .game-tile-monogram {
+      width: 44px;
+      height: 44px;
+      border-radius: 11px;
+      display: grid;
+      place-items: center;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #fff;
+      margin-bottom: 0.45rem;
+    }
+
+    .game-tile-overlay {
+      position: relative;
+      z-index: 2;
+      background: linear-gradient(to top, rgba(16, 17, 20, 0.94) 0%, rgba(16, 17, 20, 0.65) 65%, transparent 100%);
+      padding: 1.4rem 0.55rem 0.5rem;
+      width: 100%;
+    }
+
+    .game-tile-plat {
+      display: inline-block;
+      font-size: 0.58rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      margin-bottom: 0.12rem;
+    }
+
+    .game-tile-name {
+      font-size: 0.76rem;
+      font-weight: 640;
+      color: #f3f2ee;
+      line-height: 1.2;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .game-shelf-footer {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0 0.85rem;
+      font-size: 0.71rem;
+      color: var(--muted);
+    }
+
+    .game-dots {
+      display: flex;
+      align-items: center;
+      gap: 0.3rem;
+    }
+
+    .game-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--border-hover);
+      transition: width 0.25s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+    }
+
+    .game-dot.active {
+      width: 18px;
+      background: var(--accent);
+    }
+
+    .game-spotlight {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.9rem;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 0.82rem 1.05rem;
+      margin-bottom: 0.8rem;
+    }
+
+    .game-spotlight h3 {
+      font-size: 1.12rem;
+      font-weight: 680;
+      letter-spacing: -0.02em;
+    }
+
+    .game-meta-row {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      flex-wrap: wrap;
+      margin-top: 0.22rem;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .btn-play {
+      appearance: none;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #111315;
+      font: inherit;
+      font-size: 0.82rem;
+      font-weight: 700;
+      padding: 0.48rem 1.05rem;
+      border-radius: 8px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      transition: filter 0.15s ease;
+    }
+
+    .btn-play:hover:not(:disabled) { filter: brightness(1.08); }
+    .btn-play:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .game-opt-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.8rem;
+    }
+
+    .game-opt-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 0.8rem 0.95rem;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .game-opt-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.55rem;
+    }
+
+    .game-opt-head h4 {
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--muted);
+      font-weight: 650;
+    }
+
+    .game-check-item {
+      display: grid;
+      grid-template-columns: 18px 1fr auto;
+      gap: 0.55rem;
+      align-items: start;
+      padding: 0.42rem 0.25rem;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+    }
+
+    .game-check-item:last-child { border-bottom: none; }
+    .game-check-item input { accent-color: var(--accent); width: 14px; height: 14px; margin-top: 0.18rem; cursor: pointer; }
+    .game-check-title { font-size: 0.81rem; font-weight: 580; color: var(--text); }
+    .game-check-desc { font-size: 0.71rem; color: var(--muted); display: block; margin-top: 0.05rem; }
+
+    .game-bg-list {
+      max-height: 170px;
+      overflow-y: auto;
+    }
+
+    @media (max-width: 780px) {
+      .game-opt-grid { grid-template-columns: 1fr; }
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      right: 1rem;
+      bottom: 1rem;
+      max-width: 390px;
+      background: var(--surface);
+      border: 1px solid var(--border-hover);
+      border-left: 3px solid var(--accent);
+      color: var(--text);
+      padding: 0.7rem 0.92rem;
+      border-radius: 9px;
+      font-size: 0.79rem;
+      z-index: 1200;
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .toast.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
+    .toast.ok { border-left-color: var(--ok); }
+    .toast.warn { border-left-color: var(--warn); }
+    .toast.err { border-left-color: var(--danger); }
+
+    .grid-top > *,
+    .grid-bottom > *,
+    .card,
+    .side-card,
+    .side-stack {
+      min-width: 0;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: min(860px, 96vw);
+      max-height: 90vh;
+    }
+
+    .modal-md { max-width: min(660px, 96vw); }
+
+    /* Responsive Tier 1: Compact laptops (1280px - 1380px / 1080p @ 150% DPI) */
+    @media (max-width: 1380px) {
+      html { font-size: 14.5px; }
+      .card { padding: 0.82rem 0.9rem; }
+      .side-card { padding: 0.74rem 0.82rem; }
+      .ring-lg { --size: 64px; }
+      .proc-list { max-height: 195px; }
+      .hero { gap: 0.55rem; padding-bottom: 0.58rem; margin-bottom: 0.62rem; }
+    }
+
+    /* Responsive Tier 2: Medium / Half-screen / Tablet (821px - 1120px) */
+    @media (max-width: 1120px) {
+      .grid-top .col-4 { grid-column: span 6; order: 1; }
+      .grid-top .col-3 { grid-column: span 6; order: 2; }
+      .grid-top .col-5 { grid-column: span 12; order: 3; }
+      .grid-bottom .col-4 { grid-column: span 6; }
+      .grid-bottom .col-4:last-child { grid-column: span 12; }
+      .proc-list { max-height: 240px; }
+    }
+
+    /* Responsive Tier 3: Narrow / Compact Window (<= 820px) */
+    @media (max-width: 820px) {
+      .grid-top .col-4,
+      .grid-top .col-3,
+      .grid-top .col-5,
+      .grid-bottom .col-4,
+      .grid-bottom .col-4:last-child {
+        grid-column: span 12;
+        order: initial;
+      }
+      .card-head { flex-wrap: wrap; }
+      .hero { align-items: flex-start; }
+      .hero-actions { width: 100%; justify-content: flex-start; }
+      .proc-table-head,
+      .proc-row { grid-template-columns: 1fr 56px 64px 24px; gap: 0.14rem 0.35rem; }
+      .disk-row { grid-template-columns: 1fr 72px 44px 28px; gap: 0.2rem 0.4rem; }
+      .modal-backdrop { padding: 0.5rem; }
+      .modal { max-width: 100%; max-height: 94vh; border-radius: 11px; }
+      .modal-head, .modal-sub, .modal-body { padding-left: 0.85rem; padding-right: 0.85rem; }
+      .game-carousel-wrap { grid-template-columns: 36px minmax(0, 1fr) 36px; padding: 0 0.15rem; }
+      .carousel-arrow { width: 32px; height: 32px; font-size: 1.05rem; }
+      .game-tile { flex: 0 0 108px; }
+      .game-opt-grid { grid-template-columns: 1fr; }
+    }
+
+    /* Responsive Tier 4: Very narrow window (<= 600px) */
+    @media (max-width: 600px) {
+      html { font-size: 13.5px; }
+      .action-grid, .ping-grid, .cpu-stats-row, .mini-kv { grid-template-columns: 1fr; }
+      .search-input { width: 100%; max-width: 140px; }
+      .cpu-hero-row { flex-wrap: wrap; gap: 0.7rem; }
+      .btn-gamer { padding: 0.36rem 0.72rem; font-size: 0.73rem; }
+      .game-spotlight { flex-direction: column; align-items: stretch; }
+      .toast { left: 0.65rem; right: 0.65rem; max-width: none; bottom: 0.65rem; }
+    }
+
+    /* Responsive Vertical Height: 720p / 768p / scaled laptop screens */
+    @media (max-height: 760px) and (min-width: 1121px) {
+      html { font-size: 14px; }
+      body { padding-top: 0.5rem; padding-bottom: 0.55rem; }
+      .hero { padding-bottom: 0.48rem; margin-bottom: 0.52rem; }
+      .grid-top { margin-bottom: 0.52rem; gap: 0.6rem; }
+      .grid-bottom { gap: 0.6rem; }
+      .action-log { padding: 0.36rem 0.78rem; margin-bottom: 0.52rem; }
+      .card { padding: 0.72rem 0.85rem; }
+      .side-card { padding: 0.66rem 0.78rem; }
+      .proc-list { max-height: 170px; }
+      .modal { max-height: 92vh; }
+      .game-tile { flex: 0 0 112px; }
+    }
+
+    @media print {
+      body { background: #fff !important; color: #1e2022 !important; padding: 0; }
+      .hero-actions, .offline-banner, .toast, .kill-btn, .search-input, .modal-backdrop { display: none !important; }
+      .card, .side-card { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <!-- Single-line Header -->
+    <header class="hero">
+      <div class="hero-left">
+        <h1 id="pcModelTitle">MonitorPC</h1>
+        <button class="pill pill-muted" id="versionBtn" type="button" style="border:1px solid var(--border); cursor:pointer;" title="Ver versión y comprobar actualizaciones">v__APP_VERSION__</button>
+        <span class="subtitle" id="pcSpecsSub">Detectando hardware del equipo…</span>
+      </div>
+
+      <div class="hero-actions">
+        <span class="pill pill-muted" id="liveBadge"><span class="dot" id="liveDot"></span><span id="liveText">Conectando…</span></span>
+        <button class="btn-gamer" id="openGameModeBtn" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="6" width="20" height="12" rx="4"></rect>
+            <path d="M6 12h4M8 10v4"></path>
+            <circle cx="15.5" cy="11" r="0.8" fill="currentColor"></circle>
+            <circle cx="18" cy="13" r="0.8" fill="currentColor"></circle>
+          </svg>
+          <span id="gameModeBtnLabel">Modo Juego</span>
+        </button>
+        <span class="pill pill-ok" id="adminBadge" style="display:none;">Admin activo</span>
+        <button class="btn btn-warn" id="elevateBtn" type="button" style="display:none;">Activar modo Admin</button>
+        <button class="btn" id="refreshAllBtn" type="button" title="Recargar todo el programa (F5 · Shift+clic reinicia la vista)">
+          <svg class="refresh-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+            <polyline points="21 3 21 9 15 9"></polyline>
+          </svg>
+          <span>Actualizar</span>
+        </button>
+        <button class="btn" id="pauseBtn" type="button" style="display:none;">Pausar</button>
+        <button class="btn" id="themeBtn" type="button"><span id="themeText">Tema claro</span></button>
+        <button class="btn" type="button" onclick="window.print()">Imprimir</button>
+      </div>
+    </header>
+
+    <div class="offline-banner" id="offlineBanner">
+      <span>
+        Sin conexión con el servicio local. Abre <code>MonitorPC.exe</code> para ver métricas en tiempo real y ejecutar acciones.
+      </span>
+      <button class="btn" type="button" id="retryBtn">Reintentar</button>
+    </div>
+
+    <!-- ROW 1: CPU [4] + Processes [5] + Compact RAM/Disk/Health [3] -->
+    <section class="grid-top" aria-label="Procesador, procesos y recursos">
+      <!-- HERO 1: CPU (4 cols) -->
+      <article class="card card-focus col-4">
+        <div class="card-head">
+          <div class="card-title-group">
+            <div class="icon-box" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <rect x="6" y="6" width="12" height="12" rx="2"></rect>
+                <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"></path>
+              </svg>
+            </div>
+            <div>
+              <h2>Procesador</h2>
+              <div class="card-main" id="cpuModelName">Detectando CPU…</div>
+            </div>
+          </div>
+          <span class="pill pill-ok" id="cpuPill">Normal</span>
+        </div>
+
+        <div class="cpu-hero-row">
+          <div class="ring-lg" id="cpuRing" style="--pct: 15; --ring-color: var(--accent);">
+            <span class="ring-label-lg" id="cpuRingText">—</span>
+          </div>
+          <div class="cpu-hero-meta">
+            <div class="cpu-big-num"><span id="cpuBig">—</span><small>carga total</small></div>
+            <p class="cpu-sub" id="cpuSpecsLine">Cargando núcleos y caché…</p>
+          </div>
+        </div>
+
+        <div class="cpu-stats-row">
+          <div class="cpu-stat-box">
+            <span>Promedio 40s</span>
+            <strong id="cpuAvg">—</strong>
+          </div>
+          <div class="cpu-stat-box">
+            <span>Pico 40s</span>
+            <strong id="cpuPeak">—</strong>
+          </div>
+          <div class="cpu-stat-box">
+            <span>Procesos</span>
+            <strong id="procTotalCount">—</strong>
+          </div>
+        </div>
+
+        <div class="spark-wrap">
+          <div class="spark-header">
+            <span>Actividad del procesador en tiempo real</span>
+            <span>40 s</span>
+          </div>
+          <svg class="spark-svg" viewBox="0 0 360 64" preserveAspectRatio="none">
+            <line x1="0" y1="32" x2="360" y2="32" stroke="var(--border)" stroke-dasharray="3 4" stroke-width="1" />
+            <path id="cpuArea" fill="var(--accent)" fill-opacity="0.11" d=""></path>
+            <path id="cpuLine" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d=""></path>
+          </svg>
+        </div>
+      </article>
+
+      <!-- HERO 2: Active Processes (5 cols) -->
+      <article class="card card-focus col-5">
+        <div class="card-head">
+          <div class="card-title-group">
+            <div class="icon-box" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <path d="M3 6h18M3 12h18M3 18h18"></path>
+              </svg>
+            </div>
+            <div>
+              <h2>Procesos Activos</h2>
+              <div class="card-main" id="procTitle">Ordenado por CPU</div>
+            </div>
+          </div>
+
+          <div class="proc-controls">
+            <input class="search-input" id="procFilter" type="search" placeholder="Filtrar app…" aria-label="Filtrar procesos" />
+            <div class="mini-switch" role="group" aria-label="Ordenar procesos">
+              <button id="sortCpuBtn" class="active" type="button">CPU</button>
+              <button id="sortRamBtn" type="button">RAM</button>
+            </div>
+            <button class="btn btn-accent" id="openCloseModalBtn" type="button">Cerrar apps</button>
+          </div>
+        </div>
+
+        <div class="proc-table-head">
+          <span>Aplicación <span id="hoverHint" class="hover-hint"></span></span>
+          <span>CPU</span>
+          <span>RAM</span>
+          <span></span>
+        </div>
+
+        <div class="proc-list" id="procList">
+          <p class="subtitle" style="padding:0.5rem 0;">Esperando procesos en vivo…</p>
+        </div>
+      </article>
+
+      <!-- SIDEBAR: Compact RAM + Disk/Wi-Fi/Battery (3 cols) -->
+      <div class="side-stack col-3">
+        <article class="side-card">
+          <div class="card-head" style="margin-bottom:0.25rem;">
+            <div class="card-title-group">
+              <div class="icon-box" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <rect x="3" y="7" width="18" height="10" rx="2"></rect>
+                  <path d="M7 7v10M12 7v10M17 7v10"></path>
+                </svg>
+              </div>
+              <div>
+                <h2>Memoria RAM</h2>
+                <div class="card-main" id="ramModelSummary" style="font-size:0.88rem;">Memoria del sistema</div>
+              </div>
+            </div>
+            <span class="pill pill-ok" id="ramPill">—</span>
+          </div>
+
+          <div class="bar-track"><div class="bar-fill" id="ramBar" style="width:0%;"></div></div>
+          <div class="bar-meta">
+            <strong id="ramHeadline">— / — GB</strong>
+            <span id="ramFreeTxt">— libres</span>
+          </div>
+        </article>
+
+        <article class="side-card">
+          <div class="card-head" style="margin-bottom:0.2rem;">
+            <div class="card-title-group">
+              <div class="icon-box" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <ellipse cx="12" cy="5" rx="8" ry="3"></ellipse>
+                  <path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"></path>
+                </svg>
+              </div>
+              <div>
+                <h2 id="diskCardLabel">Disco C: y Salud</h2>
+                <div class="card-main" id="diskModelName" style="font-size:0.88rem;">Almacenamiento</div>
+              </div>
+            </div>
+            <span class="pill pill-ok" id="diskPill">—</span>
+          </div>
+
+          <div class="bar-track"><div class="bar-fill" id="diskBar" style="width:0%;"></div></div>
+          <div class="bar-meta">
+            <strong id="diskHeadline">— GB libres</strong>
+            <span id="diskMeta">Act. 0 %</span>
+          </div>
+
+          <div class="mini-kv">
+            <div>
+              <span>Red (<span id="wifiBand">—</span>)</span>
+              <strong id="wifiSignal">—</strong>
+            </div>
+            <div>
+              <span>Tráfico</span>
+              <strong id="netSpeed">↓ 0 · ↑ 0 KB/s</strong>
+            </div>
+            <div>
+              <span id="batHealthLabel">Salud batería</span>
+              <strong id="batHealth">—</strong>
+            </div>
+            <div>
+              <span id="batUptimeLabel">Carga / Activo</span>
+              <strong id="batUptime">—</strong>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Action Feedback Strip -->
+    <div class="action-log" id="actionLog" role="status" aria-live="polite">
+      <span id="actionLogMsg">Listo. Las herramientas detalladas se abren en ventanas emergentes limpias sin mover el panel.</span>
+      <span class="action-log-time" id="actionLogTime">—</span>
+    </div>
+
+    <!-- ROW 2: Performance, Connectivity & Health Diagnosis -->
+    <section class="grid-bottom" aria-label="Optimización, red y diagnóstico">
+      <!-- Performance -->
+      <article class="card col-4">
+        <div class="card-head">
+          <div class="card-title-group">
+            <div class="icon-box" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+              </svg>
+            </div>
+            <div>
+              <h2>Rendimiento</h2>
+              <div class="card-main">Energía, Disco e Inicio</div>
+            </div>
+          </div>
+          <span class="pill pill-ok">Disponible</span>
+        </div>
+
+        <div class="opt-group">
+          <div class="opt-label">
+            <span>Modo de energía</span>
+            <span id="powerModeLabel">Equilibrado</span>
+          </div>
+          <div class="seg-control">
+            <button class="seg-btn" data-power="efficiency" type="button">Ahorro</button>
+            <button class="seg-btn" data-power="balanced" type="button">Equilibrado</button>
+            <button class="seg-btn" data-power="performance" type="button">Rendimiento</button>
+          </div>
+        </div>
+
+        <div class="opt-group">
+          <div class="opt-label"><span>Mantenimiento y herramientas</span></div>
+          <div class="action-grid">
+            <button class="action-btn" id="btnCleanTemp" type="button">
+              <div class="action-btn-title">Limpieza y restos ↗</div>
+              <div class="action-btn-sub">Cachés seguras y apps borradas</div>
+            </button>
+            <button class="action-btn" id="btnEmptyRecycle" type="button">
+              <div class="action-btn-title">Vaciar Papelera</div>
+              <div class="action-btn-sub">Libera espacio en C:</div>
+            </button>
+            <button class="action-btn" id="btnScanFolders" type="button">
+              <div class="action-btn-title">Mapa de discos ↗</div>
+              <div class="action-btn-sub">Ver dónde se va todo el espacio</div>
+            </button>
+            <button class="action-btn" id="btnStartupApps" type="button">
+              <div class="action-btn-title">Apps de inicio ↗</div>
+              <div class="action-btn-sub">Gestionar arranque automático</div>
+            </button>
+          </div>
+        </div>
+      </article>
+
+      <!-- Connectivity -->
+      <article class="card col-4">
+        <div class="card-head">
+          <div class="card-title-group">
+            <div class="icon-box" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="2" y1="12" x2="22" y2="12"></line>
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+              </svg>
+            </div>
+            <div>
+              <h2>Conectividad</h2>
+              <div class="card-main">Velocidad, Latencia y DNS</div>
+            </div>
+          </div>
+          <span class="pill pill-muted" id="netAdminPill">DNS requiere Admin</span>
+        </div>
+
+        <div class="opt-group">
+          <div class="opt-label">
+            <span>Servidores DNS</span>
+            <span id="dnsPresetLabel">—</span>
+          </div>
+          <div class="seg-control">
+            <button class="seg-btn" data-dns="cloudflare" type="button">Cloudflare 1.1.1.1</button>
+            <button class="seg-btn" data-dns="google" type="button">Google 8.8.8.8</button>
+            <button class="seg-btn" data-dns="auto" type="button">Automático</button>
+          </div>
+        </div>
+
+        <div class="opt-group">
+          <div class="opt-label"><span>Pruebas y mantenimiento de red</span></div>
+          <div class="action-grid">
+            <button class="action-btn" id="btnPingTest" type="button">
+              <div class="action-btn-title">Test de Ping ↗</div>
+              <div class="action-btn-sub">Router, Cloudflare y Google</div>
+            </button>
+            <button class="action-btn" id="btnSpeedTest" type="button">
+              <div class="action-btn-title">Test de Velocidad ↗</div>
+              <div class="action-btn-sub">Descarga real en Mbps</div>
+            </button>
+            <button class="action-btn" id="btnFlushDns" type="button">
+              <div class="action-btn-title">Limpiar caché DNS <span class="lock-tag admin-lock">Admin</span></div>
+              <div class="action-btn-sub">Refresca rutas DNS</div>
+            </button>
+            <button class="action-btn" id="btnRestartNet" type="button">
+              <div class="action-btn-title">Reiniciar Wi-Fi <span class="lock-tag admin-lock">Admin</span></div>
+              <div class="action-btn-sub">Reconecta el adaptador</div>
+            </button>
+          </div>
+        </div>
+      </article>
+
+      <!-- Uninstaller Card (focused solely on Program Uninstaller) -->
+      <article class="card col-4">
+        <div class="card-head">
+          <div class="card-title-group">
+            <div class="icon-box" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+                <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+                <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+                <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+              </svg>
+            </div>
+            <div>
+              <h2>Programas</h2>
+              <div class="card-main">Desinstalador</div>
+            </div>
+          </div>
+          <span class="pill pill-muted" id="installedCountPill">— apps</span>
+        </div>
+
+        <div class="opt-group" style="flex:1; display:flex; flex-direction:column;">
+          <div class="opt-label">
+            <span>Top 3 poco usados o sin uso</span>
+            <span>Tamaño</span>
+          </div>
+          <div id="topInstalledPreview" style="display:grid; gap:0.32rem; margin-bottom:0.65rem; flex:1;">
+            <p class="subtitle">Analizando uso de programas…</p>
+          </div>
+          <button class="action-btn" id="btnUninstaller" type="button" style="width:100%;">
+            <div class="action-btn-title">Abrir Desinstalador completo ↗</div>
+            <div class="action-btn-sub">Buscar, ordenar y desinstalar todos los programas</div>
+          </button>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <!-- MODAL 1: Disk Space Explorer -->
+  <div class="modal-backdrop" id="diskModal" role="dialog" aria-modal="true" aria-labelledby="diskModalTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h2 id="diskModalTitle">Mapa de espacio en disco</h2>
+          <span class="subtitle" id="diskModalSub">Analiza tu disco para encontrar qué ocupa tus gigabytes</span>
+        </div>
+        <div class="hero-actions">
+          <div class="chip-group" id="diskDrivePicker"></div>
+          <div class="mini-switch" role="group" aria-label="Vista del disco">
+            <button id="diskTabFolders" class="active" type="button">Carpetas</button>
+            <button id="diskTabFiles" type="button">Archivos gigantes</button>
+          </div>
+          <button class="btn" id="diskRescanBtn" type="button">↻ Re-escanear</button>
+          <button class="btn" data-close="diskModal" type="button">Cerrar</button>
+        </div>
+      </div>
+
+      <div class="modal-sub" id="diskNavBar">
+        <div class="breadcrumbs" id="diskCrumbs"></div>
+        <div class="hero-actions">
+          <button class="btn" id="diskUpBtn" type="button">← Subir</button>
+          <button class="btn" id="diskOpenCurrentBtn" type="button">Abrir en Explorador ↗</button>
+        </div>
+      </div>
+
+      <div class="modal-body" id="diskModalBody">
+        <p class="subtitle">Iniciando análisis…</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: Close Applications (Frozen, Safe User Apps Only) -->
+  <div class="modal-backdrop" id="closeModal" role="dialog" aria-modal="true" aria-labelledby="closeModalTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h2 id="closeModalTitle">Cerrar aplicaciones seguras</h2>
+          <span class="subtitle" id="closeModalSub">Lista fija · Los procesos de Windows y drivers del PC están protegidos</span>
+        </div>
+        <div class="hero-actions">
+          <button class="btn" id="refreshClosableBtn" type="button">↻ Actualizar</button>
+          <button class="btn" data-close="closeModal" type="button">Cerrar</button>
+        </div>
+      </div>
+
+      <div class="modal-sub">
+        <div class="chip-group">
+          <button class="chip-btn active" id="filterBgBtn" type="button">Solo 2do plano</button>
+          <button class="chip-btn" id="filterAllBtn" type="button">Todas cerrables</button>
+          <input class="search-input" id="closeSearchInput" type="search" placeholder="Buscar app…" style="width:170px;" />
+        </div>
+        <button class="btn-danger-sm" id="killSelectedBtn" type="button" disabled>Cerrar seleccionadas (0)</button>
+      </div>
+
+      <div class="modal-body" id="closeModalBody">
+        <p class="subtitle">Cargando aplicaciones cerrables…</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: Startup Apps Manager -->
+  <div class="modal-backdrop" id="startupModal" role="dialog" aria-modal="true" aria-labelledby="startupModalTitle">
+    <div class="modal modal-md">
+      <div class="modal-head">
+        <div>
+          <h2 id="startupModalTitle">Apps de inicio de Windows</h2>
+          <span class="subtitle" id="startupModalSub">Controla qué programas arrancan solos al encender la laptop</span>
+        </div>
+        <div class="hero-actions">
+          <button class="btn" id="refreshStartupBtn" type="button">↻ Actualizar</button>
+          <button class="btn" data-close="startupModal" type="button">Cerrar</button>
+        </div>
+      </div>
+
+      <div class="modal-sub">
+        <div class="chip-group">
+          <button class="chip-btn active" id="stFilterAll" type="button">Todas</button>
+          <button class="chip-btn" id="stFilterOn" type="button">Activas</button>
+          <button class="chip-btn" id="stFilterOff" type="button">Inactivas</button>
+        </div>
+        <input class="search-input" id="startupSearchInput" type="search" placeholder="Buscar app…" style="width:170px;" />
+      </div>
+
+      <div class="modal-body" id="startupModalBody">
+        <p class="subtitle">Consultando programas de inicio…</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: Network Diagnostics (Live Ping + Live Download Speed Test with Averages) -->
+  <div class="modal-backdrop" id="netModal" role="dialog" aria-modal="true" aria-labelledby="netModalTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h2 id="netModalTitle">Pruebas de Red en Vivo</h2>
+          <span class="subtitle" id="netModalSub">Latencia (Ping) y velocidad real con promedio acumulado en directo</span>
+        </div>
+        <div class="hero-actions">
+          <span class="pill pill-ok" id="netLivePill"><span class="dot pulse"></span><span id="netLiveTxt">En vivo</span></span>
+          <button class="btn" id="netResetAvgBtn" type="button">↻ Reiniciar promedios</button>
+          <button class="btn" data-close="netModal" type="button">Cerrar</button>
+        </div>
+      </div>
+
+      <div class="modal-body">
+        <!-- Live Ping Panel -->
+        <div class="net-panel">
+          <div class="net-panel-head">
+            <div>
+              <h3>Latencia en vivo (Ping · cada 1.5 s)</h3>
+              <span class="subtitle" id="pingStatusSub">Midiendo tu router local, Cloudflare y Google en directo</span>
+            </div>
+            <button class="btn btn-accent" id="pingToggleBtn" type="button">Pausar Ping</button>
+          </div>
+
+          <div class="ping-grid" id="livePingGrid">
+            <div class="ping-cell"><span>Router local</span><strong>—</strong><span>Prom: —</span></div>
+            <div class="ping-cell"><span>Cloudflare (1.1.1.1)</span><strong>—</strong><span>Prom: —</span></div>
+            <div class="ping-cell"><span>Google (8.8.8.8)</span><strong>—</strong><span>Prom: —</span></div>
+          </div>
+
+          <div class="net-stats-strip">
+            <div class="net-stat"><span>Prom. Internet</span><strong id="pingOverallAvg">—</strong></div>
+            <div class="net-stat"><span>Mín / Máx</span><strong id="pingMinMax">—</strong></div>
+            <div class="net-stat"><span>Pérdida</span><strong id="pingLossStat">0 %</strong></div>
+            <div class="net-stat"><span>Muestras</span><strong id="pingSamplesStat">0</strong></div>
+          </div>
+
+          <svg class="net-spark" viewBox="0 0 600 44" preserveAspectRatio="none">
+            <path id="pingArea" fill="var(--accent)" fill-opacity="0.1" d=""></path>
+            <path id="pingLine" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d=""></path>
+          </svg>
+        </div>
+
+        <!-- Live Speed Panel -->
+        <div class="net-panel">
+          <div class="net-panel-head">
+            <div>
+              <h3>Velocidad de descarga en vivo (Mbps · cada 5 s)</h3>
+              <span class="subtitle" id="speedStatusSub">Muestra ligera de 3 MB en memoria para calcular velocidad actual y promedio</span>
+            </div>
+            <button class="btn btn-accent" id="speedToggleBtn" type="button">Pausar Velocidad</button>
+          </div>
+
+          <div class="speed-card">
+            <div>
+              <div class="speed-big" id="speedCurVal">— Mbps</div>
+              <div class="subtitle" id="speedCurMeta">Esperando primera medición…</div>
+            </div>
+            <span class="pill pill-ok" id="speedWifiPill">Wi-Fi —</span>
+          </div>
+
+          <div class="net-stats-strip">
+            <div class="net-stat"><span>Promedio</span><strong id="speedAvgVal">—</strong></div>
+            <div class="net-stat"><span>Mínimo</span><strong id="speedMinVal">—</strong></div>
+            <div class="net-stat"><span>Máximo</span><strong id="speedMaxVal">—</strong></div>
+            <div class="net-stat"><span>Mediciones</span><strong id="speedCountVal">0</strong></div>
+          </div>
+
+          <svg class="net-spark" viewBox="0 0 600 44" preserveAspectRatio="none">
+            <path id="speedArea" fill="var(--ok)" fill-opacity="0.11" d=""></path>
+            <path id="speedLine" fill="none" stroke="var(--ok)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d=""></path>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 5: Smart Junk & Uninstalled App Leftovers -->
+  <div class="modal-backdrop" id="junkModal" role="dialog" aria-modal="true" aria-labelledby="junkModalTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h2 id="junkModalTitle">Limpieza inteligente y restos de apps</h2>
+          <span class="subtitle" id="junkModalSub">Vista previa antes de borrar · Los restos de apps se envían a la Papelera</span>
+        </div>
+        <div class="hero-actions">
+          <div class="mini-switch" role="group" aria-label="Tipo de limpieza">
+            <button id="junkTabCaches" class="active" type="button">Basura y cachés</button>
+            <button id="junkTabLeftovers" type="button">Restos de programas</button>
+          </div>
+          <button class="btn" id="junkRescanBtn" type="button">↻ Escanear</button>
+          <button class="btn" data-close="junkModal" type="button">Cerrar</button>
+        </div>
+      </div>
+
+      <div class="modal-sub" id="junkSubBar">
+        <div class="chip-group" id="junkLeftFilters" style="display:none;">
+          <button class="chip-btn active" id="junkAgeOldBtn" type="button">Sin uso (&gt;30 d)</button>
+          <button class="chip-btn" id="junkAgeAllBtn" type="button">Todas</button>
+          <button class="chip-btn" id="junkKeptViewBtn" type="button" style="display:none;">Conservadas (0)</button>
+        </div>
+        <span class="subtitle" id="junkHint" style="color:var(--text-soft);">Selecciona las categorías seguras que deseas limpiar.</span>
+        <button class="btn-danger-sm" id="junkActionBtn" type="button" disabled>Limpiar seleccionadas (0)</button>
+      </div>
+
+      <div class="modal-body" id="junkModalBody">
+        <p class="subtitle">Escaneando cachés y posibles restos de programas…</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 6: Program Uninstaller -->
+  <div class="modal-backdrop" id="uninstallModal" role="dialog" aria-modal="true" aria-labelledby="uninstallModalTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h2 id="uninstallModalTitle">Desinstalador de programas</h2>
+          <span class="subtitle" id="uninstallModalSub">Lanza el desinstalador oficial de cada programa · Runtimes críticos protegidos</span>
+        </div>
+        <div class="hero-actions">
+          <button class="btn" id="refreshUninstallBtn" type="button">↻ Actualizar</button>
+          <button class="btn" data-close="uninstallModal" type="button">Cerrar</button>
+        </div>
+      </div>
+
+      <div class="modal-sub">
+        <div class="chip-group">
+          <button class="chip-btn active" id="unSortUnused" type="button">Poco usados</button>
+          <button class="chip-btn" id="unSortSize" type="button">Más pesados</button>
+          <button class="chip-btn" id="unSortName" type="button">A–Z</button>
+          <button class="chip-btn" id="unSortDate" type="button">Recientes</button>
+        </div>
+        <input class="search-input" id="uninstallSearchInput" type="search" placeholder="Buscar programa…" style="width:190px;" />
+      </div>
+
+      <div class="modal-body" id="uninstallModalBody">
+        <p class="subtitle">Consultando programas instalados…</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 7: Console-Style Game Mode Hub -->
+  <div class="modal-backdrop" id="gameModal" role="dialog" aria-modal="true" aria-labelledby="gameModalTitle">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <div>
+          <h2 id="gameModalTitle">Modo Juego — Biblioteca y Optimización</h2>
+          <span class="subtitle" id="gameModalSub">Elige un juego para lanzarlo con el PC optimizado al máximo</span>
+        </div>
+        <div class="hero-actions">
+          <span class="pill pill-ok" id="gameActivePill" style="display:none;"><span class="dot pulse"></span>Modo Juego activo</span>
+          <button class="btn" id="gameRestoreBtn" type="button" style="display:none;">Restaurar modo normal</button>
+          <button class="btn btn-accent" id="addGameBtn" type="button">+ Agregar juego</button>
+          <button class="btn" id="refreshGamesBtn" type="button">↻ Actualizar</button>
+          <button class="btn" data-close="gameModal" type="button">Cerrar</button>
+        </div>
+      </div>
+
+      <div class="modal-body">
+        <!-- Console Stage with Blurred Backdrop + Left/Right Arrows -->
+        <div class="game-console-stage">
+          <div class="game-stage-bg" id="gameStageBg"></div>
+          <div class="game-stage-vignette"></div>
+
+          <div class="game-carousel-wrap">
+            <button class="carousel-arrow left" id="gamePrevBtn" type="button" aria-label="Juego anterior">‹</button>
+            <div class="game-shelf" id="gameShelf">
+              <p class="subtitle">Buscando juegos instalados…</p>
+            </div>
+            <button class="carousel-arrow right" id="gameNextBtn" type="button" aria-label="Siguiente juego">›</button>
+          </div>
+
+          <div class="game-shelf-footer">
+            <div class="game-dots" id="gameDots"></div>
+            <span id="gameCounter">Usa ‹ › o las flechas del teclado ← →</span>
+          </div>
+        </div>
+
+        <!-- Selected Game Spotlight -->
+        <div class="game-spotlight" id="gameSpotlight">
+          <div>
+            <h3 id="gameSelTitle">Selecciona un juego</h3>
+            <div class="game-meta-row" id="gameSelMeta">
+              <span>Haz clic en una portada arriba para ver detalles y lanzarlo optimizado</span>
+            </div>
+          </div>
+          <div class="hero-actions">
+            <button class="btn" id="gameBoostOnlyBtn" type="button">Solo optimizar PC</button>
+            <button class="btn-play" id="gameLaunchBtn" type="button" disabled>▶ Jugar optimizado</button>
+          </div>
+        </div>
+
+        <!-- Bottom Blueprint: Exact Optimizations That Will Run -->
+        <div class="game-opt-grid">
+          <div class="game-opt-box">
+            <div class="game-opt-head">
+              <h4>Acciones de optimización al iniciar</h4>
+              <span class="pill pill-ok">Reversible</span>
+            </div>
+
+            <label class="game-check-item">
+              <input type="checkbox" id="optPowerPerf" checked />
+              <div>
+                <span class="game-check-title">Energía en «Mejor rendimiento»</span>
+                <span class="game-check-desc">Mantiene frecuencias altas del procesador (guarda tu plan anterior para restaurarlo).</span>
+              </div>
+              <span class="pill pill-muted">CPU</span>
+            </label>
+
+            <label class="game-check-item">
+              <input type="checkbox" id="optWinGameMode" checked />
+              <div>
+                <span class="game-check-title">Activar Modo de Juego de Windows</span>
+                <span class="game-check-desc">Reduce tareas de Windows Update y notificaciones mientras juegas.</span>
+              </div>
+              <span class="pill pill-muted">Win 11</span>
+            </label>
+
+            <label class="game-check-item">
+              <input type="checkbox" id="optHighPriority" checked />
+              <div>
+                <span class="game-check-title">Prioridad alta al proceso del juego</span>
+                <span class="game-check-desc">Cuando detecta el juego abierto, sube su prioridad de CPU (AboveNormal) para reducir tirones.</span>
+              </div>
+              <span class="pill pill-muted">FPS</span>
+            </label>
+
+            <label class="game-check-item">
+              <input type="checkbox" id="optAutoReturn" checked />
+              <div>
+                <span class="game-check-title">Pausar / cerrar monitor al jugar y reabrir al salir</span>
+                <span class="game-check-desc">Detiene las métricas (0% CPU) durante la partida y reabre este panel al cerrar el juego.</span>
+              </div>
+              <span class="pill pill-ok">Auto</span>
+            </label>
+          </div>
+
+          <div class="game-opt-box">
+            <div class="game-opt-head">
+              <h4>Apps en 2do plano a cerrar (libera GPU/RAM)</h4>
+              <span class="pill pill-ok" id="gameRamGainPill">+0 MB RAM</span>
+            </div>
+            <div class="game-bg-list" id="gameBgAppsList">
+              <p class="subtitle">Analizando apps en ejecución…</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 8: Version, Specs & Update Checker -->
+  <div class="modal-backdrop" id="versionModal" role="dialog" aria-modal="true" aria-labelledby="versionModalTitle">
+    <div class="modal modal-md">
+      <div class="modal-head">
+        <div>
+          <h2 id="versionModalTitle">MonitorPC · v__APP_VERSION__</h2>
+          <span class="subtitle">Información del programa y comprobador de actualizaciones</span>
+        </div>
+        <div class="hero-actions">
+          <button class="btn" data-close="versionModal" type="button">Cerrar</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="net-panel">
+          <div class="net-panel-head">
+            <h3>Equipo detectado</h3>
+            <span class="pill pill-ok">Portable Windows 10/11</span>
+          </div>
+          <div id="versionSpecsBox" style="font-size:0.81rem; color:var(--text-soft); display:grid; gap:0.25rem;">
+            <span>Cargando especificaciones…</span>
+          </div>
+        </div>
+
+        <div class="net-panel">
+          <div class="net-panel-head">
+            <div>
+              <h3>Actualizaciones</h3>
+              <span class="subtitle">Comprueba e instala nuevas versiones oficiales desde GitHub</span>
+            </div>
+            <span class="pill pill-ok" id="updateBadgePill">GitHub Releases</span>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.65rem; flex-wrap:wrap; margin-bottom:0.55rem;">
+            <div class="subtitle">Versión instalada: <strong style="color:var(--text);">v__APP_VERSION__</strong></div>
+            <button class="btn btn-accent" id="checkUpdateBtn" type="button">Buscar actualizaciones</button>
+          </div>
+          <div id="updateStatusBox" class="subtitle">Pulsa «Buscar actualizaciones» para comprobar si hay una versión más reciente.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Low-power Sleep Overlay when playing a game (0% CPU polling) -->
+  <div class="modal-backdrop" id="gameSleepOverlay" style="background:var(--bg); z-index:1150;">
+    <div style="text-align:center; max-width:460px; padding:2rem; background:var(--surface); border:1px solid var(--border); border-radius:14px;">
+      <span class="pill pill-ok" style="margin-bottom:0.8rem;"><span class="dot pulse"></span>Modo Juego activo · 0 % consumo</span>
+      <h2 id="sleepGameTitle" style="font-size:1.25rem; margin-bottom:0.4rem;">Jugando optimizado</h2>
+      <p class="subtitle" style="margin-bottom:1.15rem; font-size:0.84rem;">
+        Las métricas del monitor están pausadas para no gastar recursos. Puedes cerrar esta pestaña: el monitor restaurará tu plan de energía y se reabrirá automáticamente al salir del juego.
+      </p>
+      <div class="hero-actions" style="justify-content:center;">
+        <button class="btn" id="sleepWakeBtn" type="button">Volver al monitor</button>
+        <button class="btn btn-accent" id="sleepRestoreBtn" type="button">Salir del Modo Juego</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const SESSION_TOKEN = "__MONITOR_TOKEN__";
+    const HAS_TOKEN = SESSION_TOKEN && !SESSION_TOKEN.includes("MONITOR_TOKEN");
+    const API_BASE = location.protocol.startsWith("http") ? location.origin : "http://localhost:8765";
+    const HISTORY_LEN = 40;
+    const cpuHistory = [];
+    let paused = false;
+    let isAdmin = false;
+    let procSort = "cpu";
+    let procQuery = "";
+    let procHovered = false;
+    let lastMetrics = null;
+    let toastTimer = null;
+
+    const $ = (id) => document.getElementById(id);
+    const root = document.documentElement;
+
+    try {
+      const savedTheme = localStorage.getItem("pcmon_theme");
+      if (savedTheme === "light" || savedTheme === "dark") {
+        root.setAttribute("data-theme", savedTheme);
+        $("themeText").textContent = savedTheme === "dark" ? "Tema claro" : "Tema oscuro";
+      }
+    } catch {}
+
+    function setActionLog(msg, type = "") {
+      const box = $("actionLog");
+      const now = new Date().toLocaleTimeString("es-ES", { hour12: false });
+      box.className = type ? `action-log ${type}` : "action-log";
+      $("actionLogMsg").textContent = msg;
+      $("actionLogTime").textContent = now;
+    }
+
+    function showToast(msg, type = "ok") {
+      setActionLog(msg, type);
+      const el = $("toast");
+      el.textContent = msg;
+      el.className = `toast show ${type}`;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 5000);
+    }
+
+    // Generic Modal helpers (Esc + Backdrop click)
+    function openModal(id) {
+      if (!HAS_TOKEN && id !== "versionModal") {
+        showToast("Abre MonitorPC.exe para ejecutar herramientas en tiempo real.", "warn");
+        return false;
+      }
+      $(id).classList.add("open");
+      return true;
+    }
+
+    function closeModal(id) {
+      $(id).classList.remove("open");
+      if (id === "diskModal") {
+        clearInterval(diskPollTimer);
+        diskPollTimer = null;
+      }
+      if (id === "netModal") {
+        stopLiveNetTests();
+      }
+    }
+
+    document.querySelectorAll("[data-close]").forEach((btn) => {
+      btn.addEventListener("click", () => closeModal(btn.dataset.close));
+    });
+
+    document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+      backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop) closeModal(backdrop.id);
+      });
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        document.querySelectorAll(".modal-backdrop.open").forEach((m) => closeModal(m.id));
+        return;
+      }
+      if ($("gameModal").classList.contains("open")) {
+        if (e.key === "ArrowRight") { e.preventDefault(); stepGameSelection(1); }
+        else if (e.key === "ArrowLeft") { e.preventDefault(); stepGameSelection(-1); }
+      }
+    });
+
+    $("themeBtn").addEventListener("click", () => {
+      const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      $("themeText").textContent = next === "dark" ? "Tema claro" : "Tema oscuro";
+      try { localStorage.setItem("pcmon_theme", next); } catch {}
+    });
+
+    $("pauseBtn").addEventListener("click", () => {
+      paused = !paused;
+      $("pauseBtn").textContent = paused ? "Reanudar" : "Pausar";
+      if (!paused) poll();
+    });
+
+    $("retryBtn").addEventListener("click", () => poll());
+
+    // Hover freeze on live CPU/RAM processes
+    $("procList").addEventListener("mouseenter", () => {
+      procHovered = true;
+      $("hoverHint").textContent = "· fija";
+    });
+    $("procList").addEventListener("mouseleave", () => {
+      procHovered = false;
+      $("hoverHint").textContent = "";
+      if (lastMetrics) renderProcesses(lastMetrics);
+    });
+
+    $("sortCpuBtn").addEventListener("click", () => {
+      procSort = "cpu";
+      $("sortCpuBtn").classList.add("active");
+      $("sortRamBtn").classList.remove("active");
+      $("procTitle").textContent = "Ordenado por CPU";
+      if (lastMetrics) renderProcesses(lastMetrics);
+    });
+
+    $("sortRamBtn").addEventListener("click", () => {
+      procSort = "ram";
+      $("sortRamBtn").classList.add("active");
+      $("sortCpuBtn").classList.remove("active");
+      $("procTitle").textContent = "Ordenado por RAM";
+      if (lastMetrics) renderProcesses(lastMetrics);
+    });
+
+    $("procFilter").addEventListener("input", (e) => {
+      procQuery = (e.target.value || "").trim().toLowerCase();
+      if (lastMetrics) renderProcesses(lastMetrics);
+    });
+
+    let busyRequests = 0;
+    async function apiSilent(endpoint, payload = {}) {
+      busyRequests++;
+      try {
+        const res = await fetch(`${API_BASE}/api/action/${endpoint}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Monitor-Token": SESSION_TOKEN },
+          body: JSON.stringify(payload)
+        });
+        if (res.status === 403 && location.protocol.startsWith("http")) {
+          showToast("El servidor se reinició — recargando sesión automáticamente…", "warn");
+          setTimeout(() => location.reload(), 650);
+          return { ok: false, reloading: true, message: "Recargando sesión…" };
+        }
+        return await res.json();
+      } finally {
+        busyRequests = Math.max(0, busyRequests - 1);
+      }
+    }
+
+    async function runAction(endpoint, payload = {}, btn = null, silentToast = false) {
+      if (!HAS_TOKEN) {
+        showToast("Abre MonitorPC.exe para ejecutar acciones en el equipo.", "warn");
+        return null;
+      }
+      if (btn) btn.disabled = true;
+      const actionLabels = {
+        "clean-temp": "Limpiando archivos temporales…",
+        "junk-scan": "Escaneando cachés seguras y posibles restos de apps…",
+        "junk-clean-caches": "Limpiando cachés seleccionadas…",
+        "junk-remove-leftovers": "Enviando restos seleccionados a la Papelera…",
+        "installed-apps": "Leyendo programas instalados…",
+        "uninstall-app": "Abriendo desinstalador oficial…",
+        "game-library": "Cargando biblioteca de juegos…",
+        "game-add": "Selecciona el archivo .exe o acceso directo de tu juego…",
+        "game-remove-custom": "Eliminando juego personalizado…",
+        "game-boost": "Optimizando el PC para jugar…",
+        "game-restore": "Restaurando modo normal…",
+        "check-update": "Comprobando actualizaciones oficiales…",
+        "install-update": "Descargando e instalando nueva versión de MonitorPC…",
+        "open-url": "Abriendo enlace en el navegador…",
+        "open-shortcut": "Abriendo herramienta de Windows…",
+        "empty-recycle": "Vaciando Papelera de reciclaje…",
+        "power-mode": "Aplicando modo de energía…",
+        "open-folder": "Abriendo carpeta en el Explorador…",
+        "startup-list": "Leyendo programas de inicio…",
+        "startup-toggle": `Actualizando inicio de ${payload.key || "aplicación"}…`,
+        "closable-apps": "Buscando aplicaciones cerrables…",
+        "kill-process": `Cerrando ${payload.name || "proceso"}…`,
+        "kill-batch": `Cerrando ${(payload.names || []).length} aplicaciones…`,
+        "ping-test": "Ejecutando test de latencia (Ping)…",
+        "speed-test": "Midiendo velocidad real de descarga…",
+        "flush-dns": "Limpiando caché DNS…",
+        "set-dns": "Aplicando servidores DNS…",
+        "restart-net": "Reiniciando adaptador de red…",
+        "elevate": "Solicitando permisos de Administrador (UAC)…"
+      };
+      setActionLog(actionLabels[endpoint] || "Ejecutando acción…", "busy");
+      try {
+        const data = await apiSilent(endpoint, payload);
+        if (!silentToast) {
+          showToast(data.message || (data.ok ? "Completado." : "No se pudo completar."), data.ok ? "ok" : (data.requiresAdmin ? "warn" : "err"));
+        } else {
+          setActionLog(data.message || "Listo.", data.ok ? "ok" : "warn");
+        }
+        if (data.closeSelf) {
+          setTimeout(() => window.close(), 350);
+        } else if (data.reloading) {
+          setTimeout(() => location.reload(), 2400);
+        } else {
+          poll();
+        }
+        return data;
+      } catch {
+        showToast("No se pudo conectar con el servicio local. Verifica que MonitorPC.exe esté abierto.", "err");
+        return null;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    // Direct actions
+    $("elevateBtn").addEventListener("click", () => runAction("elevate", {}, $("elevateBtn")));
+    document.querySelectorAll("[data-power]").forEach((b) => b.addEventListener("click", () => runAction("power-mode", { mode: b.dataset.power }, b)));
+    document.querySelectorAll("[data-dns]").forEach((b) => b.addEventListener("click", () => runAction("set-dns", { preset: b.dataset.dns }, b)));
+    $("btnCleanTemp").addEventListener("click", () => {
+      if (openModal("junkModal")) loadJunkScan();
+    });
+
+    /* ================= MODAL 5: SMART JUNK & LEFTOVERS ================= */
+    let junkTab = "caches"; // "caches" | "leftovers"
+    let junkData = null;
+    let junkLeftView = "old"; // "old" | "all" | "kept"
+    let selectedCaches = new Set();
+    let selectedLeftovers = new Set();
+    let keptLeftovers = new Set();
+
+    try {
+      const savedKept = JSON.parse(localStorage.getItem("pcmon_kept_folders") || "[]");
+      if (Array.isArray(savedKept)) keptLeftovers = new Set(savedKept);
+    } catch {}
+
+    function saveKeptFolders() {
+      try { localStorage.setItem("pcmon_kept_folders", JSON.stringify(Array.from(keptLeftovers))); } catch {}
+    }
+
+    function setJunkLeftView(view) {
+      junkLeftView = view;
+      $("junkAgeOldBtn").classList.toggle("active", view === "old");
+      $("junkAgeAllBtn").classList.toggle("active", view === "all");
+      $("junkKeptViewBtn").classList.toggle("active", view === "kept");
+      renderJunkModal();
+    }
+
+    $("junkRescanBtn").addEventListener("click", () => loadJunkScan($("junkRescanBtn")));
+    $("junkTabCaches").addEventListener("click", () => setJunkTab("caches"));
+    $("junkTabLeftovers").addEventListener("click", () => setJunkTab("leftovers"));
+    $("junkAgeOldBtn").addEventListener("click", () => setJunkLeftView("old"));
+    $("junkAgeAllBtn").addEventListener("click", () => setJunkLeftView("all"));
+    $("junkKeptViewBtn").addEventListener("click", () => setJunkLeftView("kept"));
+
+    window.keepLeftover = (path, name) => {
+      keptLeftovers.add(path.toLowerCase());
+      selectedLeftovers.delete(path);
+      saveKeptFolders();
+      showToast(`"${name}" marcada en Conservadas.`, "ok");
+      renderJunkModal();
+    };
+
+    window.unkeepLeftover = (path, name) => {
+      keptLeftovers.delete(path.toLowerCase());
+      saveKeptFolders();
+      showToast(`"${name}" volvió a la lista de Restos.`, "ok");
+      if (keptLeftovers.size === 0 && junkLeftView === "kept") {
+        setJunkLeftView("old");
+      } else {
+        renderJunkModal();
+      }
+    };
+
+    function getVisibleLeftovers() {
+      if (!junkData || !Array.isArray(junkData.leftovers)) return [];
+      if (junkLeftView === "kept") {
+        const byLower = new Map(junkData.leftovers.map((l) => [l.path.toLowerCase(), l]));
+        return Array.from(keptLeftovers).map((lowerPath) => {
+          if (byLower.has(lowerPath)) return byLower.get(lowerPath);
+          const parts = lowerPath.split("\\");
+          return { name: parts[parts.length - 1] || lowerPath, location: "Guardada", path: lowerPath, sizeMB: 0, sizeGB: 0, lastModified: "—", daysOld: 0 };
+        });
+      }
+      return junkData.leftovers.filter((l) => {
+        if (keptLeftovers.has(l.path.toLowerCase())) return false;
+        if (junkLeftView === "old" && l.daysOld < 30) return false;
+        return true;
+      });
+    }
+
+    function setJunkTab(tab) {
+      junkTab = tab;
+      $("junkTabCaches").classList.toggle("active", tab === "caches");
+      $("junkTabLeftovers").classList.toggle("active", tab === "leftovers");
+      renderJunkModal();
+    }
+
+    async function loadJunkScan(btn = null) {
+      $("junkModalBody").innerHTML = `<p class="subtitle">Escaneando cachés seguras y comparando carpetas con tus programas y accesos directos…</p>`;
+      $("junkActionBtn").disabled = true;
+      const data = await runAction("junk-scan", {}, btn, true);
+      if (data && data.ok) {
+        junkData = data;
+        selectedCaches = new Set(
+          (data.caches || []).filter((c) => !c.requiresAdmin || isAdmin).map((c) => c.id)
+        );
+        selectedLeftovers = new Set();
+        $("junkModalSub").textContent = data.message;
+        renderJunkModal();
+      }
+    }
+
+    function updateJunkActionBtn() {
+      if (!junkData) return;
+      if (junkTab === "caches") {
+        $("junkActionBtn").style.display = "inline-block";
+        const picked = (junkData.caches || []).filter((c) => selectedCaches.has(c.id));
+        const mb = picked.reduce((acc, c) => acc + c.sizeMB, 0);
+        const sz = mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${Math.round(mb)} MB`;
+        $("junkActionBtn").textContent = picked.length ? `Limpiar (${picked.length} · ${sz})` : "Limpiar (0)";
+        $("junkActionBtn").disabled = picked.length === 0;
+      } else if (junkLeftView === "kept") {
+        $("junkActionBtn").style.display = keptLeftovers.size > 0 ? "inline-block" : "none";
+        $("junkActionBtn").textContent = "Mostrar todas de nuevo";
+        $("junkActionBtn").disabled = keptLeftovers.size === 0;
+      } else {
+        $("junkActionBtn").style.display = "inline-block";
+        const visiblePaths = new Set(getVisibleLeftovers().map((l) => l.path));
+        const picked = (junkData.leftovers || []).filter((l) => selectedLeftovers.has(l.path) && visiblePaths.has(l.path));
+        const mb = picked.reduce((acc, l) => acc + l.sizeMB, 0);
+        const sz = mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${Math.round(mb)} MB`;
+        $("junkActionBtn").textContent = picked.length ? `Enviar a Papelera (${picked.length} · ${sz})` : "Enviar a Papelera (0)";
+        $("junkActionBtn").disabled = picked.length === 0;
+      }
+    }
+
+    window.toggleJunkCache = (id, checked) => {
+      if (checked) selectedCaches.add(id); else selectedCaches.delete(id);
+      updateJunkActionBtn();
+    };
+
+    window.toggleJunkLeftover = (path, checked) => {
+      if (checked) selectedLeftovers.add(path); else selectedLeftovers.delete(path);
+      updateJunkActionBtn();
+    };
+
+    $("junkActionBtn").addEventListener("click", async () => {
+      if (junkTab === "caches") {
+        const ids = Array.from(selectedCaches);
+        if (!ids.length) return;
+        const data = await runAction("junk-clean-caches", { ids }, $("junkActionBtn"));
+        if (data && data.ok) loadJunkScan();
+      } else if (junkLeftView === "kept") {
+        if (!keptLeftovers.size) return;
+        if (!confirm(`¿Volver a mostrar todas las ${keptLeftovers.size} carpeta(s) conservadas en la lista de Restos?`)) return;
+        keptLeftovers.clear();
+        saveKeptFolders();
+        setJunkLeftView("old");
+      } else {
+        const visiblePaths = new Set(getVisibleLeftovers().map((l) => l.path));
+        const paths = Array.from(selectedLeftovers).filter((p) => visiblePaths.has(p));
+        if (!paths.length) return;
+        const names = paths.map((p) => p.split("\\").pop()).join(", ");
+        if (!confirm(`¿Enviar ${paths.length} carpeta(s) a la Papelera de reciclaje?\n${names}\n\n(Podrás restaurarlas desde la Papelera si alguna app las necesita.)`)) return;
+        const data = await runAction("junk-remove-leftovers", { paths }, $("junkActionBtn"));
+        if (data && data.ok) loadJunkScan();
+      }
+    });
+
+    function renderJunkModal() {
+      if (!junkData) return;
+      updateJunkActionBtn();
+
+      if (junkTab === "caches") {
+        $("junkLeftFilters").style.display = "none";
+        $("junkHint").style.display = "inline";
+        $("junkHint").textContent = "Archivos 100 % regenerables (no borra documentos, contraseñas ni sesiones).";
+        const caches = junkData.caches || [];
+        if (!caches.length) {
+          $("junkModalBody").innerHTML = `<p class="subtitle" style="padding:0.75rem 0;">¡Todo limpio! No hay cachés temporales grandes pendientes.</p>`;
+          return;
+        }
+        $("junkModalBody").innerHTML = caches.map((c) => {
+          const sz = c.sizeGB >= 1 ? `${c.sizeGB} GB` : `${Math.round(c.sizeMB)} MB`;
+          const locked = c.requiresAdmin && !isAdmin;
+          const checked = (!locked && selectedCaches.has(c.id)) ? "checked" : "";
+          const lockTag = locked ? `<span class="lock-tag" style="margin-left:0.4rem;">Admin</span>` : "";
+          return `
+            <div class="close-row" style="grid-template-columns: 20px 1fr 86px;">
+              <input type="checkbox" ${checked} ${locked ? "disabled" : ""} onchange="toggleJunkCache('${c.id}', this.checked)" aria-label="Seleccionar ${c.label}" />
+              <div style="min-width:0;">
+                <div class="proc-name">${c.label}${lockTag}</div>
+                <span class="proc-desc">${c.desc}</span>
+              </div>
+              <div class="proc-metric primary">${sz}</div>
+            </div>`;
+        }).join("");
+      } else {
+        $("junkLeftFilters").style.display = "flex";
+        $("junkHint").style.display = "none";
+        if (keptLeftovers.size > 0) {
+          $("junkKeptViewBtn").style.display = "inline-block";
+          $("junkKeptViewBtn").textContent = `Conservadas (${keptLeftovers.size})`;
+        } else {
+          $("junkKeptViewBtn").style.display = "none";
+          if (junkLeftView === "kept") {
+            junkLeftView = "old";
+            $("junkAgeOldBtn").classList.add("active");
+            $("junkKeptViewBtn").classList.remove("active");
+          }
+        }
+
+        const leftovers = getVisibleLeftovers();
+        if (!leftovers.length) {
+          const emptyMsg = junkLeftView === "old"
+            ? "No hay posibles restos inactivos de más de 30 días. Puedes pulsar «Todas» para revisar carpetas recientes."
+            : (junkLeftView === "kept" ? "No tienes carpetas marcadas como conservadas." : "No hay carpetas huérfanas pendientes en esta vista.");
+          $("junkModalBody").innerHTML = `<p class="subtitle" style="padding:0.75rem 0;">${emptyMsg}</p>`;
+          return;
+        }
+
+        if (junkLeftView === "kept") {
+          $("junkModalBody").innerHTML = leftovers.map((l) => {
+            const sz = l.sizeGB >= 1 ? `${l.sizeGB} GB` : (l.sizeMB > 0 ? `${Math.round(l.sizeMB)} MB` : "—");
+            const safePath = l.path.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+            const safeName = l.name.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+            return `
+              <div class="close-row" style="grid-template-columns: 1fr 78px auto 30px;">
+                <div style="min-width:0;" title="${l.path}">
+                  <div class="proc-name">${l.name}<span class="disk-row-tag" style="margin-left:0.42rem;">${l.location}</span></div>
+                  <span class="proc-desc">${l.path}</span>
+                </div>
+                <div class="proc-metric primary">${sz}</div>
+                <button class="btn btn-accent" style="padding:0.22rem 0.58rem; font-size:0.72rem;" type="button" onclick="unkeepLeftover('${safePath}', '${safeName}')">Volver a mostrar</button>
+                <button class="open-ext-btn" type="button" title="Abrir en Explorador" onclick="openFolder('${safePath}')">↗</button>
+              </div>`;
+          }).join("");
+          return;
+        }
+
+        $("junkModalBody").innerHTML = leftovers.map((l) => {
+          const sz = l.sizeGB >= 1 ? `${l.sizeGB} GB` : `${Math.round(l.sizeMB)} MB`;
+          const safePath = l.path.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+          const safeName = l.name.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+          const checked = selectedLeftovers.has(l.path) ? "checked" : "";
+          const ageTxt = l.daysOld > 0 ? `hace ${l.daysOld} d` : "hoy";
+          return `
+            <div class="close-row" style="grid-template-columns: 20px 1fr 78px auto 30px;">
+              <input type="checkbox" ${checked} onchange="toggleJunkLeftover('${safePath}', this.checked)" aria-label="Seleccionar ${l.name}" />
+              <div style="min-width:0;" title="${l.path}">
+                <div class="proc-name">${l.name}<span class="disk-row-tag" style="margin-left:0.42rem;">${l.location}</span></div>
+                <span class="proc-desc">Último cambio: ${l.lastModified} (${ageTxt}) · ${l.path}</span>
+              </div>
+              <div class="proc-metric primary">${sz}</div>
+              <button class="close-one-btn" type="button" title="Marcar como programa que sí usas para ocultarlo" onclick="keepLeftover('${safePath}', '${safeName}')">Conservar</button>
+              <button class="open-ext-btn" type="button" title="Abrir en Explorador para revisar" onclick="openFolder('${safePath}')">↗</button>
+            </div>`;
+        }).join("");
+      }
+    }
+    $("btnEmptyRecycle").addEventListener("click", () => {
+      if (confirm("¿Deseas vaciar la Papelera de reciclaje de Windows?")) runAction("empty-recycle", {}, $("btnEmptyRecycle"));
+    });
+    $("btnFlushDns").addEventListener("click", () => runAction("flush-dns", {}, $("btnFlushDns")));
+    $("btnRestartNet").addEventListener("click", () => {
+      if (confirm("Se desconectará tu Wi-Fi brevemente (5-10 segundos) para reiniciar el adaptador. ¿Continuar?")) runAction("restart-net", {}, $("btnRestartNet"));
+    });
+
+    window.openFolder = (path) => runAction("open-folder", { path });
+    window.killApp = (name) => {
+      if (confirm(`¿Cerrar todas las instancias de "${name}"?\nAsegúrate de haber guardado tu trabajo.`)) {
+        runAction("kill-process", { name });
+      }
+    };
+
+    /* ================= MODAL 1: DISK SPACE MAP ================= */
+    let hardwareSpecs = null;
+    let diskTab = "folders";
+    let diskRoot = "C:\\";
+    let diskCurrentPath = "C:\\";
+    let diskLastData = null;
+    let diskPollTimer = null;
+
+    function renderDrivePicker() {
+      const picker = $("diskDrivePicker");
+      if (!picker) return;
+      const drives = (hardwareSpecs && Array.isArray(hardwareSpecs.drives)) ? hardwareSpecs.drives : [];
+      if (drives.length <= 1) {
+        picker.innerHTML = "";
+        return;
+      }
+      picker.innerHTML = drives.map((drv) => {
+        const active = drv.root.toUpperCase() === diskRoot.toUpperCase() ? " active" : "";
+        const safe = drv.root.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        const shortLetter = drv.root.replace(/\\+$/, "");
+        return `<button class="btn${active}" type="button" onclick="selectDiskDrive('${safe}')" title="${drv.label} (${drv.freeGB} GB libres de ${drv.totalGB} GB)">${shortLetter}</button>`;
+      }).join("");
+    }
+
+    window.selectDiskDrive = (rootPath) => {
+      diskRoot = rootPath || "C:\\";
+      diskCurrentPath = diskRoot;
+      renderDrivePicker();
+      startDiskScan(false);
+    };
+
+    $("btnScanFolders").addEventListener("click", () => {
+      if (openModal("diskModal")) {
+        renderDrivePicker();
+        startDiskScan(false);
+      }
+    });
+    $("diskRescanBtn").addEventListener("click", () => startDiskScan(true));
+    $("diskTabFolders").addEventListener("click", () => {
+      diskTab = "folders";
+      $("diskTabFolders").classList.add("active");
+      $("diskTabFiles").classList.remove("active");
+      renderDiskView();
+    });
+    $("diskTabFiles").addEventListener("click", () => {
+      diskTab = "files";
+      $("diskTabFiles").classList.add("active");
+      $("diskTabFolders").classList.remove("active");
+      renderDiskView();
+    });
+    $("diskUpBtn").addEventListener("click", () => {
+      const clean = diskCurrentPath.replace(/\\+$/, "");
+      const idx = clean.lastIndexOf("\\");
+      if (idx > 2) browseDisk(clean.slice(0, idx));
+      else browseDisk(diskRoot);
+    });
+    $("diskOpenCurrentBtn").addEventListener("click", () => openFolder(diskCurrentPath));
+
+    async function startDiskScan(force) {
+      clearInterval(diskPollTimer);
+      $("diskRescanBtn").disabled = true;
+      try {
+        const res = await apiSilent("disk-map-start", { root: diskRoot, force });
+        if (res.ready && !res.scanning) {
+          $("diskRescanBtn").disabled = false;
+          await browseDisk(diskCurrentPath.toUpperCase().startsWith(diskRoot.toUpperCase()) ? diskCurrentPath : diskRoot);
+          return;
+        }
+        renderDiskScanning({ root: diskRoot, scannedGB: 0, usedGB: lastMetrics ? lastMetrics.disk.usedGB : 100, scannedDirs: 0, progressPct: 2 });
+        diskPollTimer = setInterval(async () => {
+          try {
+            const st = await apiSilent("disk-map-status");
+            if (st.scanning) {
+              renderDiskScanning(st);
+            } else {
+              clearInterval(diskPollTimer);
+              diskPollTimer = null;
+              $("diskRescanBtn").disabled = false;
+              const rLbl = st.root || diskRoot;
+              setActionLog(`Mapa de disco ${rLbl} listo (${st.scannedGB} GB analizados en ${st.elapsedSec} s).`, "ok");
+              await browseDisk(rLbl);
+            }
+          } catch {}
+        }, 700);
+      } catch {
+        $("diskRescanBtn").disabled = false;
+        $("diskModalBody").innerHTML = `<p class="subtitle">No se pudo conectar con el servicio local.</p>`;
+      }
+    }
+
+    function renderDiskScanning(st) {
+      const rLbl = st.root || diskRoot;
+      $("diskNavBar").style.display = "none";
+      $("diskModalSub").textContent = `Escaneando ${rLbl} en segundo plano (el monitor sigue activo)…`;
+      $("diskModalBody").innerHTML = `
+        <div class="scan-progress">
+          <strong>Analizando disco ${rLbl} — ${st.scannedGB} GB de ~${st.usedGB} GB</strong>
+          <p>${st.scannedDirs.toLocaleString("es-ES")} carpetas recorridas · después navegar será instantáneo.</p>
+          <div class="bar-track" style="max-width:440px; margin:0 auto;">
+            <div class="bar-fill" style="width:${st.progressPct}%; background:var(--accent);"></div>
+          </div>
+        </div>`;
+    }
+
+    async function browseDisk(path) {
+      diskCurrentPath = path || diskRoot;
+      try {
+        const data = await apiSilent("disk-map-browse", { path: diskCurrentPath });
+        if (!data.ok) { showToast(data.message || "No se pudo abrir esa carpeta.", "warn"); return; }
+        diskLastData = data;
+        renderDiskView();
+      } catch {
+        showToast("Error consultando el mapa de disco.", "err");
+      }
+    }
+
+    function renderBreadcrumbs(fullPath) {
+      const clean = fullPath.replace(/\\+$/, "");
+      const parts = clean.split("\\");
+      let acc = "";
+      $("diskCrumbs").innerHTML = parts.map((part, idx) => {
+        acc = idx === 0 ? part + "\\" : acc.replace(/\\$/, "") + "\\" + part;
+        const safe = acc.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        const sep = idx > 0 ? `<span class="crumb-sep">›</span>` : "";
+        return `${sep}<button class="crumb" type="button" onclick="diskGo('${safe}')">${part}${idx === 0 ? "\\" : ""}</button>`;
+      }).join("");
+      $("diskUpBtn").disabled = parts.length <= 1;
+    }
+
+    function renderDiskView() {
+      if (!diskLastData) return;
+      const d = diskLastData;
+      $("diskModalSub").textContent = diskTab === "folders"
+        ? `Total analizado en ${d.path}: ${d.totalGB} GB · Actualizado ${d.lastFinished || ""}`
+        : `Los 25 archivos individuales más grandes de ${diskRoot} (>200 MB)`;
+      $("diskNavBar").style.display = diskTab === "folders" ? "flex" : "none";
+
+      if (diskTab === "folders") {
+        renderBreadcrumbs(d.path);
+        const items = d.items || [];
+        if (!items.length) { $("diskModalBody").innerHTML = `<p class="subtitle">Esta carpeta no contiene elementos grandes visibles.</p>`; return; }
+        $("diskModalBody").innerHTML = items.map((it) => {
+          const sz = it.sizeGB >= 1 ? `${it.sizeGB} GB` : `${it.sizeMB} MB`;
+          const safePath = it.path.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+          const safeParent = d.path.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+          const tag = it.isDir ? `<span class="disk-row-tag">Carpeta</span>` : `<span class="disk-row-tag">Archivo</span>`;
+          const clickAttr = it.isDir ? `onclick="diskGo('${safePath}')"` : "";
+          const openTarget = it.isDir ? safePath : safeParent;
+          return `
+            <div class="disk-row ${it.isDir ? "clickable" : ""}" ${clickAttr}>
+              <div class="disk-row-name" title="${it.path}">${tag}${it.name}</div>
+              <div class="disk-row-size">${sz}</div>
+              <div class="disk-row-pct">${it.pct}%</div>
+              <button class="open-ext-btn" type="button" title="Abrir en Explorador" onclick="event.stopPropagation(); openFolder('${openTarget}')">↗</button>
+              <div class="disk-bar"><div class="disk-bar-fill ${it.isDir ? "" : "file"}" style="width:${Math.max(2, it.pct)}%"></div></div>
+            </div>`;
+        }).join("");
+      } else {
+        const files = d.bigFiles || [];
+        if (!files.length) { $("diskModalBody").innerHTML = `<p class="subtitle">No se detectaron archivos mayores a 200 MB.</p>`; return; }
+        const maxGB = Math.max(files[0].sizeGB || 1, 0.1);
+        $("diskModalBody").innerHTML = files.map((f) => {
+          const sz = f.sizeGB >= 1 ? `${f.sizeGB} GB` : `${f.sizeMB} MB`;
+          const pct = Math.min(100, Math.round((f.sizeGB / maxGB) * 100));
+          const safeDir = f.dir.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+          return `
+            <div class="disk-row">
+              <div style="min-width:0;" title="${f.path}">
+                <div class="disk-row-name">${f.name}</div>
+                <span class="proc-desc">${f.dir}</span>
+              </div>
+              <div class="disk-row-size">${sz}</div>
+              <div class="disk-row-pct"></div>
+              <button class="open-ext-btn" type="button" title="Abrir carpeta contenedora" onclick="openFolder('${safeDir}')">↗</button>
+              <div class="disk-bar"><div class="disk-bar-fill file" style="width:${Math.max(3, pct)}%"></div></div>
+            </div>`;
+        }).join("");
+      }
+    }
+    window.diskGo = (p) => browseDisk(p);
+
+    /* ================= MODAL 2: CLOSE APPS ================= */
+    let closeFilterBg = true;
+    let closeSearch = "";
+    let closableApps = [];
+    let selectedApps = new Set();
+
+    $("openCloseModalBtn").addEventListener("click", () => {
+      if (openModal("closeModal")) loadClosableApps();
+    });
+    $("refreshClosableBtn").addEventListener("click", () => loadClosableApps($("refreshClosableBtn")));
+    $("filterBgBtn").addEventListener("click", () => {
+      closeFilterBg = true;
+      $("filterBgBtn").classList.add("active");
+      $("filterAllBtn").classList.remove("active");
+      renderClosableApps();
+    });
+    $("filterAllBtn").addEventListener("click", () => {
+      closeFilterBg = false;
+      $("filterAllBtn").classList.add("active");
+      $("filterBgBtn").classList.remove("active");
+      renderClosableApps();
+    });
+    $("closeSearchInput").addEventListener("input", (e) => {
+      closeSearch = (e.target.value || "").trim().toLowerCase();
+      renderClosableApps();
+    });
+    $("killSelectedBtn").addEventListener("click", async () => {
+      const list = Array.from(selectedApps);
+      if (!list.length) return;
+      if (!confirm(`¿Cerrar ${list.length} aplicación(es) seleccionada(s)?\n${list.join(", ")}`)) return;
+      const data = await runAction("kill-batch", { names: list }, $("killSelectedBtn"));
+      if (data && data.ok) { selectedApps.clear(); loadClosableApps(); }
+    });
+
+    async function loadClosableApps(btn = null) {
+      $("closeModalBody").innerHTML = `<p class="subtitle">Cargando aplicaciones cerrables…</p>`;
+      const data = await runAction("closable-apps", {}, btn, true);
+      if (data && data.ok && Array.isArray(data.apps)) {
+        closableApps = data.apps;
+        $("closeModalSub").textContent = data.message || "Los procesos de Windows y drivers del PC están protegidos.";
+        const valid = new Set(closableApps.map((a) => a.name));
+        selectedApps = new Set(Array.from(selectedApps).filter((n) => valid.has(n)));
+        renderClosableApps();
+      }
+    }
+
+    function updateBatchButton() {
+      const n = selectedApps.size;
+      $("killSelectedBtn").textContent = `Cerrar seleccionadas (${n})`;
+      $("killSelectedBtn").disabled = n === 0;
+    }
+
+    window.toggleAppSelect = (name, checked) => {
+      if (checked) selectedApps.add(name); else selectedApps.delete(name);
+      updateBatchButton();
+    };
+
+    window.closeSingleApp = async (name, btn) => {
+      if (!confirm(`¿Cerrar "${name}"?\nAsegúrate de haber guardado tu trabajo en esa aplicación.`)) return;
+      const data = await runAction("kill-process", { name }, btn);
+      if (data && data.ok) { selectedApps.delete(name); loadClosableApps(); }
+    };
+
+    function renderClosableApps() {
+      updateBatchButton();
+      let list = closableApps.slice();
+      if (closeFilterBg) list = list.filter((a) => a.inBackground);
+      if (closeSearch) list = list.filter((a) => a.name.toLowerCase().includes(closeSearch) || (a.desc && a.desc.toLowerCase().includes(closeSearch)));
+
+      if (!list.length) {
+        const hint = closeFilterBg ? "No hay apps pesadas en segundo plano. Prueba «Todas cerrables»." : "No se encontraron aplicaciones con ese filtro.";
+        $("closeModalBody").innerHTML = `<p class="subtitle" style="padding:0.75rem 0;">${hint}</p>`;
+        return;
+      }
+
+      $("closeModalBody").innerHTML = list.map((a) => {
+        const ramStr = a.ramMB >= 1024 ? `${(a.ramMB / 1024).toFixed(2)} GB` : `${Math.round(a.ramMB)} MB`;
+        const countTag = a.count > 1 ? `<small>(${a.count})</small>` : "";
+        const bgTag = a.inBackground ? `<span class="bg-tag">2do plano</span>` : "";
+        const checked = selectedApps.has(a.name) ? "checked" : "";
+        const safeName = a.name.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        const safeDesc = (a.desc || "").replace(/"/g, "&quot;");
+        return `
+          <div class="close-row">
+            <input type="checkbox" ${checked} onchange="toggleAppSelect('${safeName}', this.checked)" aria-label="Seleccionar ${a.name}" />
+            <div style="min-width:0;" title="${safeDesc}">
+              <div class="proc-name">${a.name}${countTag}${bgTag}</div>
+              <span class="proc-desc">${a.desc || "Aplicación de usuario"}</span>
+            </div>
+            <div class="proc-metric primary">${ramStr}</div>
+            <button class="close-one-btn" type="button" onclick="closeSingleApp('${safeName}', this)">Cerrar</button>
+          </div>`;
+      }).join("");
+    }
+
+    /* ================= MODAL 3: STARTUP APPS ================= */
+    let startupItems = [];
+    let startupFilter = "all"; // "all" | "on" | "off"
+    let startupSearch = "";
+
+    $("btnStartupApps").addEventListener("click", () => {
+      if (openModal("startupModal")) loadStartupModal();
+    });
+    $("refreshStartupBtn").addEventListener("click", () => loadStartupModal($("refreshStartupBtn")));
+    $("stFilterAll").addEventListener("click", () => setStartupFilter("all"));
+    $("stFilterOn").addEventListener("click", () => setStartupFilter("on"));
+    $("stFilterOff").addEventListener("click", () => setStartupFilter("off"));
+    $("startupSearchInput").addEventListener("input", (e) => {
+      startupSearch = (e.target.value || "").trim().toLowerCase();
+      renderStartupModal();
+    });
+
+    function setStartupFilter(f) {
+      startupFilter = f;
+      $("stFilterAll").classList.toggle("active", f === "all");
+      $("stFilterOn").classList.toggle("active", f === "on");
+      $("stFilterOff").classList.toggle("active", f === "off");
+      renderStartupModal();
+    }
+
+    async function loadStartupModal(btn = null) {
+      $("startupModalBody").innerHTML = `<p class="subtitle">Consultando programas de inicio…</p>`;
+      const data = await runAction("startup-list", {}, btn, true);
+      if (data && data.ok && Array.isArray(data.items)) {
+        startupItems = data.items;
+        $("startupModalSub").textContent = data.message || "Controla qué programas arrancan con Windows.";
+        renderStartupModal();
+      }
+    }
+
+    window.toggleStartup = async (key, nextState, btn) => {
+      const data = await runAction("startup-toggle", { key, enabled: nextState }, btn);
+      if (data && data.ok) {
+        const item = startupItems.find((x) => x.key === key);
+        if (item) item.enabled = data.enabled;
+        const activeCount = startupItems.filter((x) => x.enabled).length;
+        $("startupModalSub").textContent = `Apps de inicio: ${activeCount} activas de ${startupItems.length} encontradas.`;
+        renderStartupModal();
+      }
+    };
+
+    function renderStartupModal() {
+      let list = startupItems.slice();
+      if (startupFilter === "on") list = list.filter((i) => i.enabled);
+      else if (startupFilter === "off") list = list.filter((i) => !i.enabled);
+      if (startupSearch) list = list.filter((i) => i.label.toLowerCase().includes(startupSearch) || (i.desc && i.desc.toLowerCase().includes(startupSearch)));
+
+      if (!list.length) {
+        $("startupModalBody").innerHTML = `<p class="subtitle" style="padding:0.75rem 0;">No hay programas de inicio en esta vista.</p>`;
+        return;
+      }
+
+      $("startupModalBody").innerHTML = list.map((it) => {
+        const safeKey = it.key.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        const cls = it.enabled ? "toggle-pill on" : "toggle-pill";
+        const txt = it.enabled ? "Activo" : "Inactivo";
+        return `
+          <div class="startup-row">
+            <div style="min-width:0; flex:1;">
+              <div class="proc-name" title="${it.key}">${it.label}</div>
+              <span class="proc-desc">${it.desc || ""}</span>
+            </div>
+            <button class="${cls}" type="button" onclick="toggleStartup('${safeKey}', ${!it.enabled}, this)">${txt}</button>
+          </div>`;
+      }).join("");
+    }
+
+    /* ================= MODAL 4: LIVE NETWORK DIAGNOSTICS ================= */
+    let pingLiveActive = false;
+    let speedLiveActive = false;
+    let pingBusy = false;
+    let speedBusy = false;
+    let pingTimer = null;
+    let speedTimer = null;
+
+    // Accumulators for live averages & sparklines
+    let pingStats = {}; // host -> { label, values:[], sent, lost, lastMs }
+    let pingInetHistory = []; // best internet ms history (max 30)
+    let speedHistory = []; // Mbps history (max 24)
+
+    function resetNetAverages() {
+      pingStats = {};
+      pingInetHistory = [];
+      speedHistory = [];
+      $("pingOverallAvg").textContent = "—";
+      $("pingMinMax").textContent = "—";
+      $("pingLossStat").textContent = "0 %";
+      $("pingSamplesStat").textContent = "0";
+      $("pingLine").setAttribute("d", "");
+      $("pingArea").setAttribute("d", "");
+
+      $("speedCurVal").textContent = "— Mbps";
+      $("speedCurMeta").textContent = "Esperando medición…";
+      $("speedAvgVal").textContent = "—";
+      $("speedMinVal").textContent = "—";
+      $("speedMaxVal").textContent = "—";
+      $("speedCountVal").textContent = "0";
+      $("speedLine").setAttribute("d", "");
+      $("speedArea").setAttribute("d", "");
+    }
+
+    function updateNetLiveBadge() {
+      const any = pingLiveActive || speedLiveActive;
+      $("netLivePill").className = any ? "pill pill-ok" : "pill pill-muted";
+      $("netLivePill").innerHTML = any
+        ? `<span class="dot pulse"></span><span>En vivo</span>`
+        : `<span class="dot"></span><span>Pausado</span>`;
+      $("pingToggleBtn").textContent = pingLiveActive ? "Pausar Ping" : "Iniciar Ping";
+      $("speedToggleBtn").textContent = speedLiveActive ? "Pausar Velocidad" : "Iniciar Velocidad";
+    }
+
+    function drawNetSpark(values, lineId, areaId, maxCap) {
+      if (values.length < 2) return;
+      const w = 600, h = 44, pad = 4;
+      const maxV = Math.max(maxCap, Math.max(...values) * 1.15);
+      const step = w / Math.max(values.length - 1, 1);
+      const pts = values.map((v, i) => {
+        const x = i * step;
+        const y = h - pad - (Math.min(maxV, Math.max(0, v)) / maxV) * (h - pad * 2);
+        return [x.toFixed(1), y.toFixed(1)];
+      });
+      const lineD = "M " + pts.map((p) => `${p[0]} ${p[1]}`).join(" L ");
+      const areaD = `${lineD} L ${pts[pts.length - 1][0]} ${h} L ${pts[0][0]} ${h} Z`;
+      $(lineId).setAttribute("d", lineD);
+      $(areaId).setAttribute("d", areaD);
+    }
+
+    async function tickLivePing() {
+      if (!pingLiveActive || pingBusy) return;
+      pingBusy = true;
+      try {
+        const data = await apiSilent("ping-sample", {});
+        if (data && data.ok && Array.isArray(data.targets)) {
+          let bestInet = null;
+          let totalSent = 0, totalLost = 0;
+
+          data.targets.forEach((t) => {
+            if (!pingStats[t.host]) {
+              pingStats[t.host] = { label: t.label, host: t.host, values: [], sent: 0, lost: 0, lastMs: null };
+            }
+            const st = pingStats[t.host];
+            st.sent++;
+            st.lastMs = t.ms;
+            if (t.ms !== null && t.ms !== undefined) {
+              st.values.push(t.ms);
+              if (t.host === "1.1.1.1" || t.host === "8.8.8.8") {
+                if (bestInet === null || t.ms < bestInet) bestInet = t.ms;
+              }
+            } else {
+              st.lost++;
+            }
+          });
+
+          const list = Object.values(pingStats);
+          $("livePingGrid").innerHTML = list.map((st) => {
+            const avg = st.values.length ? (st.values.reduce((a, b) => a + b, 0) / st.values.length).toFixed(1) : "—";
+            const cur = st.lastMs !== null ? `${st.lastMs} ms` : "Sin resp.";
+            const col = st.lastMs === null ? "var(--danger)" : (st.lastMs < 40 ? "var(--ok)" : (st.lastMs < 90 ? "var(--warn)" : "var(--danger)"));
+            totalSent += st.sent;
+            totalLost += st.lost;
+            return `<div class="ping-cell"><span>${st.label}</span><strong style="color:${col}">${cur}</strong><span>Prom: ${avg} ms</span></div>`;
+          }).join("");
+
+          if (bestInet !== null) {
+            pingInetHistory.push(bestInet);
+            if (pingInetHistory.length > 35) pingInetHistory.shift();
+          }
+
+          // Overall internet stats (Cloudflare + Google combined)
+          const inetVals = list.filter((s) => s.host === "1.1.1.1" || s.host === "8.8.8.8").flatMap((s) => s.values);
+          if (inetVals.length) {
+            const avgAll = (inetVals.reduce((a, b) => a + b, 0) / inetVals.length).toFixed(1);
+            const minV = Math.min(...inetVals);
+            const maxV = Math.max(...inetVals);
+            $("pingOverallAvg").textContent = `${avgAll} ms`;
+            $("pingMinMax").textContent = `${minV} / ${maxV} ms`;
+          }
+          const lossPct = totalSent > 0 ? ((totalLost / totalSent) * 100).toFixed(1) : "0";
+          $("pingLossStat").textContent = `${lossPct} %`;
+          $("pingSamplesStat").textContent = `${list[0] ? list[0].sent : 0}`;
+          $("pingStatusSub").textContent = `Última muestra: ${data.time} · midiendo cada 1.5 s`;
+          drawNetSpark(pingInetHistory, "pingLine", "pingArea", 60);
+        }
+      } catch {}
+      finally {
+        pingBusy = false;
+      }
+    }
+
+    async function tickLiveSpeed() {
+      if (!speedLiveActive || speedBusy) return;
+      speedBusy = true;
+      $("speedStatusSub").textContent = "Midiendo descarga actual (muestra de 3 MB)…";
+      try {
+        const data = await apiSilent("speed-test", { sizeMB: 3 });
+        if (data && data.ok) {
+          speedHistory.push(data.mbps);
+          if (speedHistory.length > 24) speedHistory.shift();
+
+          const avg = (speedHistory.reduce((a, b) => a + b, 0) / speedHistory.length).toFixed(1);
+          const minV = Math.min(...speedHistory).toFixed(1);
+          const maxV = Math.max(...speedHistory).toFixed(1);
+
+          $("speedCurVal").textContent = `${data.mbps} Mbps`;
+          $("speedCurMeta").textContent = `${data.mbs} MB/s · muestra en ${data.seconds} s · ${data.time || ""}`;
+          $("speedWifiPill").textContent = data.signalPct != null ? `Wi-Fi ${data.band || ""} · ${data.signalPct}%` : "Conexión activa";
+          $("speedAvgVal").textContent = `${avg} Mbps`;
+          $("speedMinVal").textContent = `${minV} Mbps`;
+          $("speedMaxVal").textContent = `${maxV} Mbps`;
+          $("speedCountVal").textContent = `${speedHistory.length}`;
+          $("speedStatusSub").textContent = `Actualizado ${data.time || ""} · próxima medición en 5 s`;
+          drawNetSpark(speedHistory, "speedLine", "speedArea", 30);
+          setActionLog(`Red en vivo — Descarga actual: ${data.mbps} Mbps (Promedio: ${avg} Mbps).`, "ok");
+        }
+      } catch {
+        $("speedStatusSub").textContent = "Error al medir velocidad; reintentando en 5 s…";
+      } finally {
+        speedBusy = false;
+      }
+    }
+
+    function startLivePing() {
+      pingLiveActive = true;
+      clearInterval(pingTimer);
+      tickLivePing();
+      pingTimer = setInterval(tickLivePing, 1500);
+      updateNetLiveBadge();
+    }
+
+    function stopLivePing() {
+      pingLiveActive = false;
+      clearInterval(pingTimer);
+      pingTimer = null;
+      updateNetLiveBadge();
+    }
+
+    function startLiveSpeed() {
+      speedLiveActive = true;
+      clearInterval(speedTimer);
+      tickLiveSpeed();
+      speedTimer = setInterval(tickLiveSpeed, 5000);
+      updateNetLiveBadge();
+    }
+
+    function stopLiveSpeed() {
+      speedLiveActive = false;
+      clearInterval(speedTimer);
+      speedTimer = null;
+      updateNetLiveBadge();
+    }
+
+    function stopLiveNetTests() {
+      stopLivePing();
+      stopLiveSpeed();
+    }
+
+    function openLiveNetModal() {
+      if (!openModal("netModal")) return;
+      startLivePing();
+      startLiveSpeed();
+    }
+
+    $("btnPingTest").addEventListener("click", openLiveNetModal);
+    $("btnSpeedTest").addEventListener("click", openLiveNetModal);
+    $("pingToggleBtn").addEventListener("click", () => pingLiveActive ? stopLivePing() : startLivePing());
+    $("speedToggleBtn").addEventListener("click", () => speedLiveActive ? stopLiveSpeed() : startLiveSpeed());
+    $("netResetAvgBtn").addEventListener("click", resetNetAverages);
+
+    /* ================= MODAL 6: PROGRAM UNINSTALLER ================= */
+    let installedAppsList = [];
+    let uninstallSort = "unused"; // "unused" | "size" | "name" | "date"
+    let uninstallSearch = "";
+
+    $("btnUninstaller").addEventListener("click", () => {
+      if (openModal("uninstallModal")) {
+        if (installedAppsList.length) renderInstalledApps();
+        else loadInstalledApps();
+      }
+    });
+    $("refreshUninstallBtn").addEventListener("click", () => loadInstalledApps($("refreshUninstallBtn")));
+    $("unSortUnused").addEventListener("click", () => setUninstallSort("unused"));
+    $("unSortSize").addEventListener("click", () => setUninstallSort("size"));
+    $("unSortName").addEventListener("click", () => setUninstallSort("name"));
+    $("unSortDate").addEventListener("click", () => setUninstallSort("date"));
+    $("uninstallSearchInput").addEventListener("input", (e) => {
+      uninstallSearch = (e.target.value || "").trim().toLowerCase();
+      renderInstalledApps();
+    });
+
+    function setUninstallSort(s) {
+      uninstallSort = s;
+      $("unSortUnused").classList.toggle("active", s === "unused");
+      $("unSortSize").classList.toggle("active", s === "size");
+      $("unSortName").classList.toggle("active", s === "name");
+      $("unSortDate").classList.toggle("active", s === "date");
+      renderInstalledApps();
+    }
+
+    function getLowUseRanked() {
+      // Prioritize non-protected low-use apps by size so the most impactful unused apps appear first
+      const low = installedAppsList
+        .filter((a) => a.isLowUse && !a.isProtected)
+        .sort((a, b) => b.sizeMB - a.sizeMB || (b.daysSinceUsed || 0) - (a.daysSinceUsed || 0));
+      if (low.length >= 3) return low;
+      return installedAppsList
+        .filter((a) => !a.isProtected)
+        .sort((a, b) => (b.daysSinceUsed || 0) - (a.daysSinceUsed || 0) || b.sizeMB - a.sizeMB);
+    }
+
+    function renderInstalledPreview() {
+      const box = $("topInstalledPreview");
+      if (!installedAppsList.length) {
+        box.innerHTML = `<p class="subtitle">Sin datos aún.</p>`;
+        return;
+      }
+      $("installedCountPill").textContent = `${installedAppsList.length} apps`;
+      const top = getLowUseRanked().slice(0, 3);
+      box.innerHTML = top.map((a) => {
+        const sz = a.sizeGB >= 1 ? `${a.sizeGB} GB` : (a.sizeMB > 0 ? `${Math.round(a.sizeMB)} MB` : "—");
+        const safeName = a.name.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        const safeId = a.id.replace(/'/g, "\\'");
+        return `
+          <div style="display:grid; grid-template-columns:1fr auto auto; gap:0.5rem; align-items:center; background:var(--surface-alt); border:1px solid var(--border); border-radius:8px; padding:0.42rem 0.6rem;">
+            <div style="min-width:0;">
+              <div class="proc-name" style="font-size:0.78rem;">${a.name}</div>
+              <span class="proc-desc">${a.usageLabel || a.publisher || "Sin uso reciente"}</span>
+            </div>
+            <div class="proc-metric primary" style="font-size:0.76rem;">${sz}</div>
+            <button class="close-one-btn" style="font-size:0.68rem; padding:0.16rem 0.45rem;" type="button" onclick="uninstallOneApp('${safeId}', '${safeName}', this)">Quitar</button>
+          </div>`;
+      }).join("");
+    }
+
+    async function loadInstalledApps(btn = null, silent = false) {
+      if (!HAS_TOKEN) return;
+      if (!silent) $("uninstallModalBody").innerHTML = `<p class="subtitle">Consultando programas instalados…</p>`;
+      try {
+        const data = silent ? await apiSilent("installed-apps", {}) : await runAction("installed-apps", {}, btn, true);
+        if (data && data.ok && Array.isArray(data.apps)) {
+          installedAppsList = data.apps;
+          $("uninstallModalSub").textContent = `${data.apps.length} programas detectados · Al desinstalar se abre el asistente oficial`;
+          renderInstalledPreview();
+          renderInstalledApps();
+        }
+      } catch {}
+    }
+
+    window.uninstallOneApp = async (id, name, btn) => {
+      if (!confirm(`¿Abrir el desinstalador oficial de "${name}"?`)) return;
+      await runAction("uninstall-app", { id }, btn);
+    };
+
+    // Installed apps preview is loaded after the first live metrics arrive (see startup init below)
+
+    window.toggleProtectedStartup = async (key, nextState, btn) => {
+      const data = await runAction("startup-toggle", { key, enabled: nextState }, btn);
+      if (data && data.ok) {
+        const app = installedAppsList.find((x) => x.startupKey === key);
+        if (app) app.startupEnabled = data.enabled;
+        renderInstalledApps();
+      }
+    };
+
+    function renderInstalledApps() {
+      let list = installedAppsList.slice();
+      if (uninstallSearch) {
+        list = list.filter((a) =>
+          a.name.toLowerCase().includes(uninstallSearch) ||
+          (a.publisher && a.publisher.toLowerCase().includes(uninstallSearch)) ||
+          (a.infoDesc && a.infoDesc.toLowerCase().includes(uninstallSearch))
+        );
+      }
+
+      if (uninstallSort === "unused") {
+        list.sort((a, b) => (b.isLowUse ? 1 : 0) - (a.isLowUse ? 1 : 0) || b.sizeMB - a.sizeMB || (b.daysSinceUsed || 0) - (a.daysSinceUsed || 0));
+      } else if (uninstallSort === "name") {
+        list.sort((a, b) => a.name.localeCompare(b.name));
+      } else if (uninstallSort === "date") {
+        list.sort((a, b) => (b.installDate || "").localeCompare(a.installDate || "") || b.sizeMB - a.sizeMB);
+      } else {
+        list.sort((a, b) => b.sizeMB - a.sizeMB || a.name.localeCompare(b.name));
+      }
+
+      if (!list.length) {
+        $("uninstallModalBody").innerHTML = `<p class="subtitle" style="padding:0.75rem 0;">No se encontraron programas con ese filtro.</p>`;
+        return;
+      }
+
+      $("uninstallModalBody").innerHTML = list.map((a) => {
+        const sz = a.sizeGB >= 1 ? `${a.sizeGB} GB` : (a.sizeMB > 0 ? `${Math.round(a.sizeMB)} MB` : "No reportado");
+        const ver = a.version ? `<small>v${a.version}</small>` : "";
+        let metaTxt = "";
+        if (a.isProtected && a.infoDesc) {
+          metaTxt = a.infoDesc;
+        } else {
+          const metaParts = [];
+          if (a.usageLabel) metaParts.push(a.usageLabel);
+          if (a.publisher) metaParts.push(a.publisher);
+          metaTxt = metaParts.join(" · ") || "Programa instalado";
+        }
+
+        const safeName = a.name.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        const safeId = a.id.replace(/'/g, "\\'");
+        let actionEl = "";
+        if (a.isProtected) {
+          if (a.startupKey) {
+            const safeKey = a.startupKey.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+            const isOn = !!a.startupEnabled;
+            actionEl = `<button class="toggle-pill ${isOn ? "on" : ""}" style="min-width:112px;" type="button" title="${isOn ? "Deshabilitar inicio automático" : "Volver a habilitar inicio automático"}" onclick="toggleProtectedStartup('${safeKey}', ${!isOn}, this)">${isOn ? "Deshabilitar inicio" : "Inicio desactivado"}</button>`;
+          } else {
+            actionEl = `<span class="pill pill-muted" title="${(a.infoDesc || "Componente esencial").replace(/"/g, "&quot;")}">Esencial</span>`;
+          }
+        } else {
+          actionEl = `<button class="close-one-btn" type="button" onclick="uninstallOneApp('${safeId}', '${safeName}', this)">Desinstalar</button>`;
+        }
+
+        return `
+          <div class="close-row" style="grid-template-columns: 1fr 92px auto;">
+            <div style="min-width:0;" title="${metaTxt.replace(/"/g, "&quot;")}">
+              <div class="proc-name">${a.name}${ver}</div>
+              <span class="proc-desc">${metaTxt}</span>
+            </div>
+            <div class="proc-metric ${a.sizeMB > 0 ? "primary" : ""}" style="${a.sizeMB > 0 ? "" : "font-size:0.7rem; color:var(--muted);"}">${sz}</div>
+            ${actionEl}
+          </div>`;
+      }).join("");
+    }
+
+    /* ================= MODAL 7: CONSOLE GAME MODE HUB ================= */
+    let gameLibData = null;
+    let selectedGameId = null;
+    let gameCloseApps = new Set();
+
+    $("openGameModeBtn").addEventListener("click", () => {
+      if (openModal("gameModal")) loadGameLibrary();
+    });
+    $("refreshGamesBtn").addEventListener("click", () => loadGameLibrary($("refreshGamesBtn")));
+    $("addGameBtn").addEventListener("click", async () => {
+      const prevPaused = paused;
+      paused = true;
+      try {
+        const data = await runAction("game-add", {}, $("addGameBtn"));
+        if (data && data.ok) {
+          selectedGameId = data.gameId;
+          await loadGameLibrary();
+        }
+      } finally {
+        paused = prevPaused;
+        if (!paused) poll();
+      }
+    });
+
+    window.removeCustomGame = async (id, name) => {
+      if (!confirm(`¿Quitar "${name}" de tu lista de Modo Juego? (No desinstala el juego)`)) return;
+      const data = await runAction("game-remove-custom", { id });
+      if (data && data.ok) {
+        if (selectedGameId === id) selectedGameId = null;
+        await loadGameLibrary();
+      }
+    };
+
+    function pauseDashboardForGame(label) {
+      paused = true;
+      $("pauseBtn").textContent = "Reanudar";
+      $("liveBadge").className = "pill pill-warn";
+      $("liveDot").className = "dot";
+      $("liveText").textContent = label || "En pausa (Modo Juego)";
+    }
+
+    function resumeDashboardFromGame() {
+      paused = false;
+      $("pauseBtn").textContent = "Pausar";
+      $("gameSleepOverlay").classList.remove("open");
+      poll();
+    }
+
+    $("sleepWakeBtn").addEventListener("click", resumeDashboardFromGame);
+    $("sleepRestoreBtn").addEventListener("click", async () => {
+      await runAction("game-restore", {}, $("sleepRestoreBtn"));
+      resumeDashboardFromGame();
+    });
+
+    async function loadGameLibrary(btn = null) {
+      $("gameShelf").innerHTML = `<p class="subtitle">Cargando juegos instalados…</p>`;
+      const data = await runAction("game-library", {}, btn, true);
+      if (data && data.ok) {
+        gameLibData = data;
+        gameCloseApps = new Set((data.bgApps || []).filter((a) => a.recommended).map((a) => a.name));
+        if (!selectedGameId || !(data.games || []).some((g) => g.id === selectedGameId)) {
+          selectedGameId = data.games && data.games.length ? data.games[0].id : null;
+        }
+        renderGameHub();
+      } else {
+        $("gameShelf").innerHTML = `<p class="subtitle">${(data && data.message) || "No se pudo cargar la biblioteca. Recarga con F5."}</p>`;
+      }
+    }
+
+    function stepGameSelection(delta) {
+      const games = (gameLibData && gameLibData.games) ? gameLibData.games : [];
+      if (!games.length) return;
+      const idx = Math.max(0, games.findIndex((g) => g.id === selectedGameId));
+      const nextIdx = Math.min(games.length - 1, Math.max(0, idx + delta));
+      if (nextIdx !== idx) selectGameTile(games[nextIdx].id);
+    }
+
+    $("gamePrevBtn").addEventListener("click", () => stepGameSelection(-1));
+    $("gameNextBtn").addEventListener("click", () => stepGameSelection(1));
+
+    window.selectGameTile = (id) => {
+      selectedGameId = id;
+      updateSelectedTileVisuals();
+      renderGameSpotlight();
+    };
+
+    function updateSelectedTileVisuals() {
+      const games = (gameLibData && gameLibData.games) ? gameLibData.games : [];
+      const idx = games.findIndex((g) => g.id === selectedGameId);
+      const selGame = idx >= 0 ? games[idx] : null;
+      const shelf = $("gameShelf");
+
+      // Keep arrows fixed and cleanly disabled at the start/end
+      $("gamePrevBtn").disabled = idx <= 0;
+      $("gameNextBtn").disabled = idx < 0 || idx >= games.length - 1;
+
+      // Smoothly center inside ONLY the shelf without ever shifting outer layout or arrows
+      document.querySelectorAll("#gameShelf .game-tile").forEach((el) => {
+        const isSel = el.dataset.gid === selectedGameId;
+        el.classList.toggle("selected", isSel);
+        if (isSel && shelf) {
+          const targetLeft = el.offsetLeft - (shelf.clientWidth / 2) + (el.offsetWidth / 2);
+          shelf.scrollTo({ left: Math.max(0, targetLeft), behavior: "smooth" });
+        }
+      });
+
+      // Update PS5-style blurred matte backdrop
+      const bg = $("gameStageBg");
+      if (selGame && selGame.hasCover) {
+        bg.style.backgroundImage = `url("${API_BASE}/api/game-cover?id=${encodeURIComponent(selGame.id)}")`;
+        bg.classList.add("visible");
+      } else {
+        bg.classList.remove("visible");
+      }
+
+      // Clickable indicator dots & counter
+      $("gameDots").innerHTML = games.map((g, i) => {
+        const safeId = g.id.replace(/'/g, "\\'");
+        return `<span class="game-dot ${i === idx ? "active" : ""}" style="cursor:pointer;" onclick="selectGameTile('${safeId}')" title="${g.name.replace(/"/g, "&quot;")}"></span>`;
+      }).join("");
+      $("gameCounter").textContent = idx >= 0 ? `${idx + 1} / ${games.length} · ← → para navegar` : "";
+    }
+
+    window.toggleGameBgApp = (name, checked) => {
+      if (checked) gameCloseApps.add(name); else gameCloseApps.delete(name);
+      updateGameRamGain();
+    };
+
+    function updateGameRamGain() {
+      const apps = (gameLibData && gameLibData.bgApps) ? gameLibData.bgApps : [];
+      const mb = apps.filter((a) => gameCloseApps.has(a.name)).reduce((acc, a) => acc + a.ramMB, 0);
+      const txt = mb >= 1024 ? `+${(mb / 1024).toFixed(2)} GB RAM` : `+${Math.round(mb)} MB RAM`;
+      $("gameRamGainPill").textContent = txt;
+    }
+
+    function renderGameShelf() {
+      const games = (gameLibData && gameLibData.games) ? gameLibData.games : [];
+      if (!games.length) {
+        $("gameShelf").innerHTML = `<p class="subtitle">No se detectaron juegos instalados en Steam, Riot o Xbox.</p>`;
+        $("gameDots").innerHTML = "";
+        $("gameCounter").textContent = "";
+        return;
+      }
+      $("gameShelf").innerHTML = games.map((g) => {
+        const isSel = g.id === selectedGameId;
+        const safeId = g.id.replace(/'/g, "\\'");
+        const initials = g.name.split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase();
+        const media = g.hasCover
+          ? `<img src="${API_BASE}/api/game-cover?id=${encodeURIComponent(g.id)}" alt="${g.name.replace(/"/g, "&quot;")}" loading="lazy" />`
+          : `<div class="game-tile-fallback"><div class="game-tile-monogram" style="background:${g.accent || "var(--accent)"}">${initials}</div></div>`;
+        return `
+          <button class="game-tile ${isSel ? "selected" : ""}" data-gid="${g.id}" type="button" onclick="selectGameTile('${safeId}')">
+            ${media}
+            <div class="game-tile-overlay">
+              <span class="game-tile-plat">${g.platform}</span>
+              <div class="game-tile-name">${g.name}</div>
+            </div>
+          </button>`;
+      }).join("");
+      updateSelectedTileVisuals();
+    }
+
+    function renderGameSpotlight() {
+      const games = (gameLibData && gameLibData.games) ? gameLibData.games : [];
+      const g = games.find((x) => x.id === selectedGameId);
+      if (!g) {
+        $("gameSelTitle").textContent = "Selecciona un juego";
+        $("gameSelMeta").innerHTML = `<span>Haz clic en una portada para prepararlo</span>`;
+        $("gameLaunchBtn").disabled = true;
+        return;
+      }
+      const spot = $("gameSpotlight");
+      spot.classList.remove("spotlight-anim");
+      void spot.offsetWidth;
+      spot.classList.add("spotlight-anim");
+
+      $("gameSelTitle").textContent = g.name;
+      const parts = [
+        `<span class="pill pill-muted">${g.platform}</span>`,
+        g.sizeGB > 0 ? `<span>Tamaño: <strong style="color:var(--text)">${g.sizeGB} GB</strong></span>` : ""
+      ].filter(Boolean);
+      if (g.lastPlayed) parts.push(`<span>Última vez: <strong style="color:var(--text)">${g.lastPlayed}</strong></span>`);
+      if (g.isCustom) {
+        const sid = g.id.replace(/'/g, "\\'");
+        const snm = g.name.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        parts.push(`<button class="close-one-btn" type="button" onclick="removeCustomGame('${sid}', '${snm}')">Quitar de lista</button>`);
+      }
+      $("gameSelMeta").innerHTML = parts.join("");
+      $("gameLaunchBtn").disabled = false;
+    }
+
+    function renderGameBgApps() {
+      const apps = (gameLibData && gameLibData.bgApps) ? gameLibData.bgApps : [];
+      if (!apps.length) {
+        $("gameBgAppsList").innerHTML = `<p class="subtitle" style="padding:0.4rem 0;">No hay apps pesadas en segundo plano ahora mismo.</p>`;
+        updateGameRamGain();
+        return;
+      }
+      $("gameBgAppsList").innerHTML = apps.map((a) => {
+        const checked = gameCloseApps.has(a.name) ? "checked" : "";
+        const sz = a.ramMB >= 1024 ? `${(a.ramMB / 1024).toFixed(2)} GB` : `${Math.round(a.ramMB)} MB`;
+        const safeName = a.name.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        const rec = a.recommended ? `<span class="bg-tag" style="margin-left:0.3rem;">Sugerida</span>` : "";
+        return `
+          <label class="game-check-item">
+            <input type="checkbox" ${checked} onchange="toggleGameBgApp('${safeName}', this.checked)" />
+            <div style="min-width:0;">
+              <span class="game-check-title">${a.name}${rec}</span>
+              <span class="game-check-desc">${a.desc || "App en ejecución"}</span>
+            </div>
+            <span class="proc-metric primary" style="font-size:0.74rem;">${sz}</span>
+          </label>`;
+      }).join("");
+      updateGameRamGain();
+    }
+
+    function renderGameHub() {
+      const active = !!(gameLibData && gameLibData.gameModeActive);
+      $("gameActivePill").style.display = active ? "inline-flex" : "none";
+      $("gameRestoreBtn").style.display = active ? "inline-flex" : "none";
+      if (active && gameLibData.activeGame) {
+        $("gameModalSub").textContent = `Modo Juego activo (${gameLibData.activeGame}) · Puedes restaurar al terminar`;
+      } else {
+        $("gameModalSub").textContent = `${(gameLibData.games || []).length} juegos listos · Selecciona uno para optimizar y jugar`;
+      }
+      renderGameShelf();
+      renderGameSpotlight();
+      renderGameBgApps();
+    }
+
+    async function executeGameBoost(withGameId, btn) {
+      const payload = {
+        setPerformance: $("optPowerPerf").checked,
+        enableWinGameMode: $("optWinGameMode").checked,
+        highPriority: $("optHighPriority").checked,
+        autoReturn: $("optAutoReturn").checked,
+        closeApps: Array.from(gameCloseApps),
+        gameId: withGameId || ""
+      };
+      const data = await runAction("game-boost", payload, btn);
+      if (data && data.ok) {
+        // Always pause live metrics polling while Game Mode is active (0% CPU)
+        pauseDashboardForGame("Modo Juego · En pausa");
+        $("gameModeBtnLabel").textContent = "Modo Juego Activo";
+        $("openGameModeBtn").classList.add("is-active");
+
+        if (withGameId && data.autoCloseTab) {
+          closeModal("gameModal");
+          $("sleepGameTitle").textContent = `Jugando: ${data.activeGame}`;
+          $("gameSleepOverlay").classList.add("open");
+          // Try closing tab cleanly if browser allows it
+          setTimeout(() => { try { window.close(); } catch {} }, 400);
+        } else {
+          await loadGameLibrary();
+        }
+      }
+    }
+
+    $("gameLaunchBtn").addEventListener("click", () => {
+      if (!selectedGameId) return;
+      executeGameBoost(selectedGameId, $("gameLaunchBtn"));
+    });
+
+    $("gameBoostOnlyBtn").addEventListener("click", () => {
+      executeGameBoost("", $("gameBoostOnlyBtn"));
+    });
+
+    $("gameRestoreBtn").addEventListener("click", async () => {
+      const data = await runAction("game-restore", {}, $("gameRestoreBtn"));
+      if (data && data.ok) {
+        resumeDashboardFromGame();
+        await loadGameLibrary();
+      }
+    });
+
+    /* ================= LIVE METRICS RENDERING ================= */
+    function colorForPct(pct, defaultVar) {
+      if (pct >= 90) return "var(--danger)";
+      if (pct >= 80) return "var(--warn)";
+      return defaultVar;
+    }
+
+    function formatSpeed(kbps) {
+      if (kbps >= 1024) return (kbps / 1024).toFixed(1) + " MB/s";
+      return Math.round(kbps) + " KB/s";
+    }
+
+    function formatUptime(sec) {
+      const d = Math.floor(sec / 86400);
+      const h = Math.floor((sec % 86400) / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      return d > 0 ? `${d}d ${h}h` : `${h}h ${String(m).padStart(2, "0")}m`;
+    }
+
+    function drawSparkline(values, lineId, areaId) {
+      if (values.length < 2) return;
+      const w = 360, h = 64, pad = 4;
+      const step = w / (HISTORY_LEN - 1);
+      const offset = HISTORY_LEN - values.length;
+      const pts = values.map((v, i) => {
+        const x = (offset + i) * step;
+        const y = h - pad - (Math.min(100, Math.max(0, v)) / 100) * (h - pad * 2);
+        return [x.toFixed(1), y.toFixed(1)];
+      });
+      const lineD = "M " + pts.map((p) => `${p[0]} ${p[1]}`).join(" L ");
+      const areaD = `${lineD} L ${pts[pts.length - 1][0]} ${h} L ${pts[0][0]} ${h} Z`;
+      $(lineId).setAttribute("d", lineD);
+      $(areaId).setAttribute("d", areaD);
+    }
+
+    function renderProcesses(d) {
+      if (procHovered) return;
+
+      let source = (procSort === "cpu" ? (d.topProcessesCpu || d.topProcesses) : d.topProcesses) || [];
+      if (procQuery) {
+        const map = new Map();
+        [...(d.topProcessesCpu || []), ...(d.topProcesses || [])].forEach((p) => {
+          if (!map.has(p.name)) map.set(p.name, p);
+        });
+        source = Array.from(map.values())
+          .filter((p) => p.name.toLowerCase().includes(procQuery) || (p.desc && p.desc.toLowerCase().includes(procQuery)))
+          .sort((a, b) => procSort === "cpu" ? (b.cpuPct - a.cpuPct) : (b.ramMB - a.ramMB));
+      }
+
+      const procs = source.slice(0, 6);
+      if (!procs.length) {
+        $("procList").innerHTML = `<p class="subtitle" style="padding:0.5rem 0;">No hay procesos que coincidan con "${procQuery}".</p>`;
+        return;
+      }
+
+      const maxVal = Math.max(procSort === "cpu" ? (procs[0].cpuPct || 1) : (procs[0].ramMB || 1), 1);
+
+      $("procList").innerHTML = procs.map((p) => {
+        const cpuVal = p.cpuPct || 0;
+        const ramVal = p.ramMB || 0;
+        const pct = Math.min(100, Math.round(((procSort === "cpu" ? cpuVal : ramVal) / maxVal) * 100));
+        const ramStr = ramVal >= 1024 ? `${(ramVal / 1024).toFixed(2)} GB` : `${Math.round(ramVal)} MB`;
+        const cpuStr = `${cpuVal.toFixed(1)} %`;
+        const countTag = p.count > 1 ? `<small>(${p.count})</small>` : "";
+        const safeName = p.name.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        const safeDesc = (p.desc || "").replace(/"/g, "&quot;");
+        const actionEl = (p.canKill && HAS_TOKEN)
+          ? `<button class="kill-btn" title="Cerrar ${p.name}" onclick="killApp('${safeName}')">✕</button>`
+          : `<span class="sys-shield" title="Protegido del sistema">●</span>`;
+
+        return `
+          <div class="proc-row" title="${safeDesc}">
+            <div style="min-width:0;">
+              <div class="proc-name">${p.name}${countTag}</div>
+              <span class="proc-desc">${p.desc || ""}</span>
+            </div>
+            <div class="proc-metric ${procSort === "cpu" ? "primary" : ""}">${cpuStr}</div>
+            <div class="proc-metric ${procSort === "ram" ? "primary" : ""}">${ramStr}</div>
+            ${actionEl}
+            <div class="proc-bar"><div class="proc-bar-fill" style="width:${pct}%"></div></div>
+          </div>`;
+      }).join("");
+    }
+
+    /* ================= HARDWARE SPECS & VERSION / UPDATES ================= */
+    function escapeHtml(str) {
+      return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    async function loadHardwareSpecs() {
+      try {
+        const res = await fetch(`${API_BASE}/api/specs`, { cache: "no-store" });
+        if (!res.ok) return;
+        const s = await res.json();
+        hardwareSpecs = s;
+
+        const ver = s.version || "1.0.0";
+        $("pcModelTitle").textContent = s.model || s.hostname || "MonitorPC";
+        document.title = `MonitorPC v${ver} — ${s.model || s.hostname || "PC"}`;
+        const subParts = [s.os, s.cpuName, s.ramSummary, s.diskType];
+        if (s.bios) subParts.push(`BIOS ${s.bios}`);
+        $("pcSpecsSub").textContent = subParts.filter(Boolean).join(" · ");
+
+        $("cpuModelName").textContent = s.cpuName || "Procesador";
+        $("cpuModelName").title = s.cpuName || "";
+        const cpuParts = [];
+        if (s.cpuCores) cpuParts.push(`${s.cpuCores} núcleos`);
+        if (s.cpuThreads) cpuParts.push(`${s.cpuThreads} hilos`);
+        if (s.cpuBaseGHz) cpuParts.push(`Base ${s.cpuBaseGHz} GHz`);
+        if (s.l3MB) cpuParts.push(`L3 ${s.l3MB} MB`);
+        else if (s.l2MB) cpuParts.push(`L2 ${s.l2MB} MB`);
+        $("cpuSpecsLine").textContent = cpuParts.join(" · ");
+
+        const ramTxt = [s.ramSummary, s.ramChannel].filter(Boolean).join(" · ") || "Memoria del sistema";
+        $("ramModelSummary").textContent = ramTxt;
+        $("ramModelSummary").title = ramTxt;
+        const diskTxt = [s.diskName, s.diskType].filter(Boolean).join(" · ") || "Almacenamiento";
+        $("diskModelName").textContent = diskTxt;
+        $("diskModelName").title = diskTxt;
+
+        if (Array.isArray(s.drives) && s.drives.length) {
+          const sysDrv = s.drives.find((dr) => dr.root.toUpperCase() === diskRoot.toUpperCase()) || s.drives[0];
+          diskRoot = sysDrv.root;
+          diskCurrentPath = diskRoot;
+          renderDrivePicker();
+        }
+
+        const drivesTxt = (Array.isArray(s.drives) && s.drives.length)
+          ? s.drives.map((dr) => `${dr.root.replace(/\\+$/, "")} (${dr.freeGB} GB libres / ${dr.totalGB} GB)`).join(" · ")
+          : "N/D";
+
+        $("versionSpecsBox").innerHTML = `
+          <div><strong>Equipo:</strong> ${escapeHtml(s.model)} (${escapeHtml(s.hostname)})</div>
+          <div><strong>Sistema:</strong> ${escapeHtml(s.os)}${s.bios ? ` · BIOS ${escapeHtml(s.bios)}` : ""}</div>
+          <div><strong>CPU:</strong> ${escapeHtml(s.cpuName)} (${s.cpuCores || "?"}C / ${s.cpuThreads || "?"}T)</div>
+          <div><strong>RAM:</strong> ${escapeHtml(s.ramSummary)} (${escapeHtml(s.ramChannel)})</div>
+          <div><strong>Gráficos:</strong> ${escapeHtml(s.gpuName)}</div>
+          <div><strong>Almacenamiento:</strong> ${escapeHtml(s.diskName)} (${escapeHtml(s.diskType)} · ${escapeHtml(s.diskHealth)})</div>
+          <div><strong>Unidades:</strong> ${escapeHtml(drivesTxt)}</div>
+          <div><strong>Tipo:</strong> ${s.hasBattery ? "Laptop / Portátil (con batería)" : "PC de escritorio (sin batería)"}</div>
+        `;
+      } catch {}
+    }
+
+    let latestUpdateInfo = null;
+
+    function renderUpdateStatus(data) {
+      if (!data) {
+        $("updateStatusBox").textContent = "No se pudo conectar con el servicio local.";
+        return;
+      }
+      if (!data.ok) {
+        $("updateStatusBox").innerHTML = `<span style="color:var(--warn);">${escapeHtml(data.message)}</span>`;
+        return;
+      }
+      latestUpdateInfo = data;
+      if (data.hasUpdate && data.downloadUrl) {
+        $("versionBtn").className = "pill pill-ok";
+        $("versionBtn").textContent = `v${data.currentVersion} · Nueva v${data.latestVersion}`;
+        $("updateBadgePill").className = "pill pill-ok";
+        $("updateBadgePill").textContent = `Nueva v${data.latestVersion}`;
+        const safeDl = data.downloadUrl.replace(/'/g, "\\'");
+        const safeRel = (data.releaseUrl || data.downloadUrl).replace(/'/g, "\\'");
+        const autoBtn = data.canAutoInstall
+          ? `<button class="btn btn-accent" type="button" id="installUpdateBtn" onclick="installUpdateNow('${safeDl}', this)">Actualizar ahora</button>`
+          : "";
+        const notesHtml = data.notes
+          ? `<div style="margin-top:0.5rem; white-space:pre-wrap; font-size:0.76rem; color:var(--muted); max-height:120px; overflow-y:auto; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:0.5rem 0.65rem;">${escapeHtml(data.notes.slice(0, 800))}</div>`
+          : "";
+        $("updateStatusBox").innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.55rem; flex-wrap:wrap;">
+            <strong style="color:var(--ok);">Nueva versión disponible: v${escapeHtml(data.latestVersion)}</strong>
+            <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+              ${autoBtn}
+              <button class="btn" type="button" onclick="openUpdateUrl('${safeRel}')">Ver en GitHub ↗</button>
+            </div>
+          </div>
+          ${notesHtml}
+        `;
+      } else {
+        $("updateStatusBox").innerHTML = `<span style="color:var(--ok);">${escapeHtml(data.message)}</span>`;
+      }
+    }
+
+    async function checkForUpdates(silent = false) {
+      if (!HAS_TOKEN) return;
+      if (!silent) {
+        $("updateStatusBox").textContent = "Comprobando actualizaciones oficiales…";
+      }
+      try {
+        const data = silent
+          ? await apiSilent("check-update", {})
+          : await runAction("check-update", {}, $("checkUpdateBtn"), true);
+        if (silent && (!data || !data.ok)) return;
+        renderUpdateStatus(data);
+      } catch {}
+    }
+
+    $("versionBtn").addEventListener("click", () => {
+      if (openModal("versionModal")) {
+        if (!hardwareSpecs) loadHardwareSpecs();
+        if (latestUpdateInfo) renderUpdateStatus(latestUpdateInfo);
+      }
+    });
+
+    $("checkUpdateBtn").addEventListener("click", () => checkForUpdates(false));
+    window.installUpdateNow = (url, btn) => runAction("install-update", { url }, btn);
+    window.openUpdateUrl = (url) => runAction("open-url", { url });
+
+    function renderMetrics(d) {
+      lastMetrics = d;
+      isAdmin = !!d.isAdmin;
+      $("offlineBanner").classList.remove("visible");
+      $("pauseBtn").style.display = "inline-flex";
+      $("liveBadge").className = "pill pill-ok";
+      $("liveDot").className = "dot pulse";
+      $("liveText").textContent = `En vivo · ${d.time}`;
+
+      $("adminBadge").style.display = isAdmin ? "inline-flex" : "none";
+      $("elevateBtn").style.display = (!isAdmin && HAS_TOKEN) ? "inline-flex" : "none";
+      if (d.gameModeActive) {
+        $("gameModeBtnLabel").textContent = "Modo Juego Activo";
+        $("openGameModeBtn").classList.add("is-active");
+      } else {
+        $("gameModeBtnLabel").textContent = "Modo Juego";
+        $("openGameModeBtn").classList.remove("is-active");
+      }
+      $("netAdminPill").textContent = isAdmin ? "Admin activo" : "DNS requiere Admin";
+      $("netAdminPill").className = "pill " + (isAdmin ? "pill-ok" : "pill-warn");
+      document.querySelectorAll(".admin-lock").forEach((el) => {
+        el.style.display = isAdmin ? "none" : "inline-block";
+      });
+
+      const pmNames = { efficiency: "Ahorro", balanced: "Equilibrado", performance: "Rendimiento" };
+      $("powerModeLabel").textContent = pmNames[d.powerMode] || "Equilibrado";
+      document.querySelectorAll("[data-power]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.power === d.powerMode);
+      });
+
+      const dnsArr = Array.isArray(d.network.dns) ? d.network.dns : [];
+      const dnsStr = dnsArr.length ? dnsArr[0] : "Automático";
+      let activeDns = "auto";
+      if (dnsArr.includes("1.1.1.1")) activeDns = "cloudflare";
+      else if (dnsArr.includes("8.8.8.8")) activeDns = "google";
+      $("dnsPresetLabel").textContent = activeDns === "cloudflare" ? "Cloudflare" : (activeDns === "google" ? "Google" : `Router (${dnsStr})`);
+      document.querySelectorAll("[data-dns]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.dns === activeDns);
+      });
+
+      const cpuCol = colorForPct(d.cpu.pct, "var(--accent)");
+      $("cpuRing").style.setProperty("--pct", d.cpu.pct);
+      $("cpuRing").style.setProperty("--ring-color", cpuCol);
+      $("cpuRingText").textContent = `${Math.round(d.cpu.pct)}%`;
+      $("cpuBig").textContent = `${d.cpu.pct} %`;
+      $("cpuPill").textContent = d.cpu.pct >= 85 ? "Alta" : d.cpu.pct >= 55 ? "Media" : "Normal";
+      $("cpuPill").className = "pill " + (d.cpu.pct >= 85 ? "pill-danger" : d.cpu.pct >= 55 ? "pill-warn" : "pill-ok");
+
+      cpuHistory.push(d.cpu.pct);
+      if (cpuHistory.length > HISTORY_LEN) cpuHistory.shift();
+      const avg = cpuHistory.reduce((a, b) => a + b, 0) / cpuHistory.length;
+      const peak = Math.max(...cpuHistory);
+      $("cpuAvg").textContent = `${avg.toFixed(1)} %`;
+      $("cpuPeak").textContent = `${peak.toFixed(1)} %`;
+      $("procTotalCount").textContent = `${d.system.processes}`;
+      drawSparkline(cpuHistory, "cpuLine", "cpuArea");
+
+      const ramCol = colorForPct(d.ram.pct, "var(--accent-2)");
+      $("ramPill").textContent = `${d.ram.pct} %`;
+      $("ramPill").className = "pill " + (d.ram.pct >= 85 ? "pill-danger" : d.ram.pct >= 75 ? "pill-warn" : "pill-ok");
+      $("ramBar").style.width = `${d.ram.pct}%`;
+      $("ramBar").style.background = ramCol;
+      $("ramHeadline").textContent = `${d.ram.usedGB} / ${d.ram.totalGB} GB`;
+      $("ramFreeTxt").textContent = `${d.ram.freeGB} GB libres`;
+
+      const diskLetter = d.disk.letter || "C:";
+      $("diskCardLabel").textContent = `Disco ${diskLetter} y Salud`;
+      const diskCol = colorForPct(d.disk.pct, "var(--ok)");
+      $("diskPill").textContent = `${d.disk.pct} %`;
+      $("diskPill").className = "pill " + (d.disk.pct >= 90 ? "pill-danger" : d.disk.pct >= 80 ? "pill-warn" : "pill-ok");
+      $("diskBar").style.width = `${d.disk.pct}%`;
+      $("diskBar").style.background = diskCol;
+      $("diskHeadline").textContent = `${d.disk.freeGB} GB libres`;
+      $("diskMeta").textContent = `Act. ${d.disk.activePct} %`;
+
+      if (d.network.isWifi) {
+        $("wifiBand").textContent = d.network.band || "Wi-Fi";
+        $("wifiSignal").textContent = d.network.signalPct != null ? `${d.network.signalPct}% · ${d.network.linkMbps || 0}M` : `${d.network.linkMbps || 0} Mbps`;
+      } else {
+        $("wifiBand").textContent = d.network.linkMbps > 0 ? "Ethernet" : (d.network.adapter || "Red");
+        $("wifiSignal").textContent = d.network.linkMbps > 0 ? `${d.network.linkMbps} Mbps` : "Sin enlace";
+      }
+      $("netSpeed").textContent = `↓ ${formatSpeed(d.network.downKBps)} · ↑ ${formatSpeed(d.network.upKBps)}`;
+
+      if (d.battery && d.battery.present === false) {
+        $("batHealthLabel").textContent = "Gráficos";
+        const gpuShort = (hardwareSpecs && hardwareSpecs.gpuName) ? hardwareSpecs.gpuName.replace(/\(TM\)|\(R\)/g, "").trim() : "PC de escritorio";
+        $("batHealth").textContent = gpuShort.length > 22 ? gpuShort.slice(0, 21) + "…" : gpuShort;
+        $("batHealth").title = (hardwareSpecs && hardwareSpecs.gpuName) ? hardwareSpecs.gpuName : "";
+        $("batUptimeLabel").textContent = "Activo / Procs";
+        $("batUptime").textContent = `${formatUptime(d.system.uptimeSec)} · ${d.system.processes}p`;
+      } else {
+        $("batHealthLabel").textContent = "Salud batería";
+        $("batHealth").textContent = d.battery.healthPct != null ? `${d.battery.healthPct}% (${d.battery.cycles}c)` : "N/D";
+        $("batUptimeLabel").textContent = "Carga / Activo";
+        $("batUptime").textContent = `${d.battery.pct}% ${d.battery.onAC ? "AC" : "Bat"} · ${formatUptime(d.system.uptimeSec)}`;
+      }
+
+      renderProcesses(d);
+    }
+
+    function showOffline() {
+      $("offlineBanner").classList.add("visible");
+      $("pauseBtn").style.display = "none";
+      $("elevateBtn").style.display = "none";
+      $("adminBadge").style.display = "none";
+      $("liveBadge").className = "pill pill-muted";
+      $("liveDot").className = "dot";
+      $("liveText").textContent = "Sin conexión";
+    }
+
+    let pollingInFlight = false;
+    let consecutivePollFailures = 0;
+
+    async function poll() {
+      if (paused || pollingInFlight) return false;
+      pollingInFlight = true;
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        const res = await fetch(`${API_BASE}/api/metrics`, { signal: controller.signal, cache: "no-store" });
+        clearTimeout(timer);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        consecutivePollFailures = 0;
+        renderMetrics(data);
+        return true;
+      } catch {
+        // Don't flash offline banner while another heavy local action (e.g. apps scan / speed test) is busy
+        if (busyRequests === 0) {
+          consecutivePollFailures++;
+          if (consecutivePollFailures >= 3) {
+            showOffline();
+          }
+        }
+        return false;
+      } finally {
+        pollingInFlight = false;
+      }
+    }
+
+    let refreshingAll = false;
+    async function refreshEntireApp(hardReload = false) {
+      if (refreshingAll) return;
+      if (hardReload || !HAS_TOKEN) {
+        location.reload();
+        return;
+      }
+      refreshingAll = true;
+      const btn = $("refreshAllBtn");
+      btn.disabled = true;
+      btn.classList.add("is-refreshing");
+      setActionLog("Recargando hardware, métricas, red y programas…", "busy");
+      try {
+        if (paused) {
+          paused = false;
+          $("pauseBtn").textContent = "Pausar";
+        }
+        const res = await apiSilent("refresh-all", {});
+        if (!res || !res.ok) {
+          location.reload();
+          return;
+        }
+        await loadHardwareSpecs();
+        await poll();
+        if (typeof loadInstalledApps === "function") {
+          await loadInstalledApps(null, true);
+        }
+        showToast("Monitor actualizado — hardware, métricas, red y programas recargados.", "ok");
+      } catch {
+        location.reload();
+      } finally {
+        refreshingAll = false;
+        btn.disabled = false;
+        btn.classList.remove("is-refreshing");
+      }
+    }
+
+    $("refreshAllBtn").addEventListener("click", (e) => refreshEntireApp(e.shiftKey));
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r")) {
+        e.preventDefault();
+        refreshEntireApp(e.shiftKey);
+      }
+    });
+
+    (async function bootDashboard() {
+      await loadHardwareSpecs();
+      await poll();
+      if (HAS_TOKEN && typeof loadInstalledApps === "function") {
+        setTimeout(() => loadInstalledApps(null, true), 200);
+      }
+      if (HAS_TOKEN) {
+        setTimeout(() => checkForUpdates(true), 5000);
+      }
+    })();
+    setInterval(() => {
+      if (!paused) poll();
+    }, 1000);
+  </script>
+</body>
+</html>
