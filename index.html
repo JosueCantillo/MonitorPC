@@ -2107,20 +2107,19 @@
         <div class="hero-actions">
           <span class="pill pill-ok" id="gameActivePill" style="display:none;"><span class="dot pulse"></span>Modo Juego activo</span>
           <button class="btn" id="gameRestoreBtn" type="button" style="display:none;">Restaurar modo normal</button>
-          <button class="btn btn-accent" id="addFromRunningBtn" type="button" title="Detecta juegos o emuladores abiertos ahora mismo sin buscar el .exe">+ App abierta</button>
-          <button class="btn" id="addGameBtn" type="button" title="Elegir archivo .exe o acceso directo manualmente">+ Buscar .exe</button>
+          <button class="btn btn-accent" id="addFromRunningBtn" type="button" title="Detecta juegos o emuladores que tengas abiertos ahora mismo">+ Juego abierto</button>
           <button class="btn" id="refreshGamesBtn" type="button">↻ Actualizar</button>
           <button class="btn" data-close="gameModal" type="button">Cerrar</button>
         </div>
       </div>
 
       <div class="modal-body">
-        <!-- Inline Picker: Add game directly from currently running apps -->
+        <!-- Inline Picker: Add game directly from currently running games -->
         <div class="running-picker" id="runningGamesPicker">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
             <div>
-              <strong style="font-size:0.84rem;">Agregar desde aplicaciones abiertas</strong>
-              <span class="subtitle" style="display:block;">Abre tu juego o emulador y selecciónalo aquí (detecta el .exe automáticamente)</span>
+              <strong style="font-size:0.84rem;">Agregar juego abierto</strong>
+              <span class="subtitle" style="display:block;">Abre tu juego o emulador y selecciónalo aquí (solo muestra juegos detectados)</span>
             </div>
             <div class="hero-actions">
               <button class="btn" id="refreshRunningGamesBtn" type="button">↻ Re-escanear</button>
@@ -2128,7 +2127,7 @@
             </div>
           </div>
           <div class="running-picker-list" id="runningGamesList">
-            <p class="subtitle">Buscando aplicaciones abiertas…</p>
+            <p class="subtitle">Buscando juegos abiertos…</p>
           </div>
         </div>
         <!-- Console Stage with Blurred Backdrop + Left/Right Arrows -->
@@ -3494,20 +3493,6 @@
       if (openModal("gameModal")) loadGameLibrary();
     });
     $("refreshGamesBtn").addEventListener("click", () => loadGameLibrary($("refreshGamesBtn")));
-    $("addGameBtn").addEventListener("click", async () => {
-      const prevPaused = paused;
-      paused = true;
-      try {
-        const data = await runAction("game-add", {}, $("addGameBtn"));
-        if (data && data.ok) {
-          selectedGameId = data.gameId;
-          await loadGameLibrary();
-        }
-      } finally {
-        paused = prevPaused;
-        if (!paused) poll();
-      }
-    });
 
     window.removeCustomGame = async (id, name) => {
       if (!confirm(`¿Quitar "${name}" de tu lista de Modo Juego? (No desinstala el juego)`)) return;
@@ -3540,15 +3525,15 @@
     });
 
     async function loadRunningGameCandidates(btn = null) {
-      $("runningGamesList").innerHTML = `<p class="subtitle">Buscando aplicaciones y juegos abiertos…</p>`;
+      $("runningGamesList").innerHTML = `<p class="subtitle">Buscando juegos abiertos…</p>`;
       const data = await runAction("game-running-apps", {}, btn, true);
       if (!data || !data.ok) {
-        $("runningGamesList").innerHTML = `<p class="subtitle">${escapeHtml((data && data.message) || "No se pudieron listar apps abiertas.")}</p>`;
+        $("runningGamesList").innerHTML = `<p class="subtitle">${escapeHtml((data && data.message) || "No se pudieron buscar juegos abiertos.")}</p>`;
         return;
       }
       const apps = data.apps || [];
       if (!apps.length) {
-        $("runningGamesList").innerHTML = `<p class="subtitle">No hay juegos ni aplicaciones abiertas detectables ahora. Abre tu juego y pulsa «Re-escanear».</p>`;
+        $("runningGamesList").innerHTML = `<p class="subtitle">No se detectó ningún juego abierto ahora mismo. Abre tu juego o emulador y pulsa «Re-escanear».</p>`;
         return;
       }
       window._runningCandidates = apps;
@@ -3558,7 +3543,7 @@
           <div class="running-app-row">
             <div style="min-width:0;">
               <div class="proc-name">${escapeHtml(a.name)} <small>(${escapeHtml(a.procName)})</small></div>
-              <span class="proc-desc" title="${escapeHtml(a.exe)}">${escapeHtml(a.exe)}</span>
+              <span class="proc-desc" title="${escapeHtml(a.exe)}">${escapeHtml(a.desc || a.exe)}</span>
             </div>
             <span class="proc-metric">${ramStr}</span>
             <button class="btn btn-accent" type="button" onclick="addGameFromRunningIdx(${idx}, this)">Agregar</button>

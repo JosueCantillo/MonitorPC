@@ -3,7 +3,7 @@
   [string]$HtmlPath = '',
   [string]$ExePath = '',
   [string]$HelpersDll = '',
-  [string]$AppVersion = '1.1.1',
+  [string]$AppVersion = '1.1.2',
   [switch]$NoBrowser,
   [switch]$ManagedByLauncher
 )
@@ -1543,7 +1543,25 @@ function Get-DiscoveredGames {
 function Invoke-ActionGameRunningApps {
   $list = @()
   $seen = @{}
-  $skipNames = @('explorer','msedge','chrome','firefox','brave','opera','monitorpc','powershell','pwsh','cmd','windowsterminal','code','notepad','taskmgr','mmc','regedit','applicationframehost','textinputhost','searchhost','shellexperiencehost','systemsettings')
+  $nonGameApps = @(
+    'explorer','msedge','chrome','firefox','brave','opera','vivaldi','monitorpc','powershell','pwsh','cmd',
+    'windowsterminal','code','devenv','idea64','pycharm64','webstorm64','antigravity','antigravity ide',
+    'notepad','notepad++','taskmgr','mmc','regedit','applicationframehost','textinputhost','searchhost',
+    'shellexperiencehost','systemsettings','discord','spotify','whatsapp','whatsapp.root','telegram',
+    'teams','ms-teams','zoom','slack','obs64','obs32','streamlabs obs','winword','excel','powerpnt',
+    'outlook','onenote','onedrive','photoshop','premiere','afterfx','illustrator','acrobat','acrord32',
+    'wallpaper32','wallpaper64','wallpaperengine','steam','steamwebhelper','epicgameslauncher',
+    'epicwebhelper','riotclientservices','riotclientux','riotclientuxrender','xboxpcapp','xboxpctray',
+    'curseforge','curse.agent.host','overwolf','overwolfbrowser','anydesk','parsec','parsecd',
+    'tailscale-ipn','utorrent','ut','qbittorrent','vlc','winrar','7zfm','mspaint','calc','calculatorapp',
+    'snippingtool','screenclippinghost','winstore.app','phoneexperiencehost','lghub','lghub_agent',
+    'razercentral','icue','armourycrate','ldmultiplayer','dnmultiplayer','porofessorapp','blitz','opgg'
+  )
+  $gamePathRx = '\\(steamapps|Epic Games|Riot Games|XboxGames|Games|Juegos|GOG Galaxy|Ubisoft|EA Games|Origin Games|Battle\.net|Roblox|LDPlayer|BlueStacks|MuMu|GameLoop|\.minecraft|Minecraft|HoYoPlay|Genshin|miHoYo)\\'
+  $gameNameRx = '(?i)^(dnplayer|hd-player|mumuplayer|robloxplayerbeta|leagueclient|league of legends|valorant|cs2|gta|fortnite|rocketleague|minecraft|genshin|honkai|zenless|wuthering|terraria|stardew|eldenring|cyberpunk|r5apex|cod|pubg|dota2|overwatch|eurotrucks2|streetfighter|spider-man|bioshock|repo)'
+  $gameTitleRx = '(?i)(minecraft|ldplayer|bluestacks|roblox|valorant|league of legends|fortnite|rocket league|genshin|honkai|counter-strike|gta|grand theft auto|call of duty|warzone|apex legends|terraria|stardew|elden ring|hollow knight|cyberpunk|spider-man|street fighter|euro truck|dota|overwatch|pubg|free fire|fc 2|fifa|lunar|badlion|feather|prism|fabric|forge|neoforge|optifine|tlauncher|sklauncher)'
+  $gameEngineDllRx = '(?i)^(UnityPlayer\.dll|GameAssembly\.dll|XInput1_3\.dll|XInput1_4\.dll|XInput9_1_0\.dll|vulkan-1\.dll|dinput8\.dll|steam_api64\.dll|steam_api\.dll|EOSSDK-Win64-Shipping\.dll|fmod\.dll|fmodstudio\.dll|bink2w64\.dll|nvngx_dlss\.dll|amd_ags_x64\.dll|SDL2\.dll|lwjgl64\.dll|lwjgl\.dll)$'
+
   try {
     $procs = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -and $_.ProcessName -ne 'Idle' }
     foreach ($grp in ($procs | Group-Object ProcessName)) {
@@ -1551,19 +1569,48 @@ function Invoke-ActionGameRunningApps {
         $pname = ([string]$grp.Name).Trim()
         if ([string]::IsNullOrWhiteSpace($pname)) { continue }
         $ln = $pname.ToLower()
-        if ($skipNames -contains $ln -or $ProtectedProcesses -contains $ln) { continue }
+        if ($nonGameApps -contains $ln -or $ProtectedProcesses -contains $ln) { continue }
 
         $withWin = $grp.Group | Where-Object { -not [string]::IsNullOrWhiteSpace($_.MainWindowTitle) } | Select-Object -First 1
         $sample = if ($withWin) { $withWin } else { $grp.Group | Select-Object -First 1 }
         $meta = Get-ProcessMeta $sample $pname
         if (-not $meta.canKill -or [string]::IsNullOrWhiteSpace($meta.path) -or -not (Test-Path -LiteralPath $meta.path)) { continue }
 
-        $ramMB = [math]::Round((($grp.Group | Measure-Object WorkingSet64 -Sum).Sum) / 1MB, 1)
         $winTitle = if ($withWin -and $withWin.MainWindowTitle) { ([string]$withWin.MainWindowTitle).Trim() } else { '' }
-        if ([string]::IsNullOrWhiteSpace($winTitle) -and $ramMB -lt 60) { continue }
+        $ramMB = [math]::Round((($grp.Group | Measure-Object WorkingSet64 -Sum).Sum) / 1MB, 1)
+        $gpuPct = 0.0
+        foreach ($gp in $grp.Group) { $gpuPct += [FastMetrics]::GetProcessGpuPercent($gp.Id) }
+        $gpuPct = [math]::Round([math]::Min(100, $gpuPct), 1)
+
+        # Positive game/emulator verification
+        $reason = ''
+        if ($meta.path -match $gamePathRx) {
+          $reason = 'Carpeta de juegos / emulador'
+        } elseif ($ln -match $gameNameRx -or $ln -match 'shipping$|win64$') {
+          $reason = 'Juego / emulador reconocido'
+        } elseif ($winTitle -and $winTitle -match $gameTitleRx) {
+          $reason = 'Juego abierto detectado'
+        } elseif ($withWin) {
+          # Inspect loaded modules for genuine game engines (Unity, Unreal, LWJGL/Minecraft, Vulkan, XInput, Steam/EOS SDK, SDL2)
+          $hasEngineDll = $false
+          try {
+            foreach ($mod in $sample.Modules) {
+              if ($mod.ModuleName -match $gameEngineDllRx) { $hasEngineDll = $true; break }
+            }
+          } catch {}
+          if ($hasEngineDll) {
+            $reason = 'Motor de juego detectado'
+          } elseif ($gpuPct -ge 6.0 -and $meta.path -notmatch '\\(WindowsApps|Microsoft|Google|Mozilla|Adobe|JetBrains|Discord|Spotify|WhatsApp)\\') {
+            $reason = "Uso activo de GPU ($gpuPct%)"
+          }
+        }
+
+        if (-not $reason) { continue }
+        # For javaw, require either game title or LWJGL (Minecraft/Java game), never random Java tools
+        if ($ln -eq 'javaw' -and $reason -eq 'Carpeta de juegos / emulador' -and -not $winTitle) { continue }
 
         $displayName = if ($winTitle -and $winTitle.Length -le 48) { $winTitle } elseif ($winTitle) { $winTitle.Substring(0, 47) + '…' } else { $pname }
-        if ($ln -eq 'javaw' -and $winTitle -match 'Minecraft') { $displayName = $winTitle }
+        if ($ln -eq 'dnplayer' -and -not ($displayName -match 'LDPlayer')) { $displayName = 'LDPlayer' }
         $key = ($meta.path + '|' + $displayName).ToLower()
         if ($seen.ContainsKey($key)) { continue }
         $seen[$key] = $true
@@ -1573,14 +1620,15 @@ function Invoke-ActionGameRunningApps {
           name     = $displayName
           exe      = $meta.path
           ramMB    = $ramMB
-          desc     = $meta.desc
+          gpuPct   = $gpuPct
+          desc     = $reason
           hasWin   = (-not [string]::IsNullOrWhiteSpace($winTitle))
         }
       } catch {}
     }
   } catch {}
-  $sorted = @($list | Sort-Object @{E={$_.hasWin};Descending=$true}, @{E={$_.ramMB};Descending=$true} | Select-Object -First 18)
-  return @{ ok = $true; apps = $sorted; message = "$($sorted.Count) apps abiertas detectadas." }
+  $sorted = @($list | Sort-Object @{E={$_.gpuPct};Descending=$true}, @{E={$_.ramMB};Descending=$true} | Select-Object -First 14)
+  return @{ ok = $true; apps = $sorted; message = "$($sorted.Count) juegos abiertos detectados." }
 }
 
 function Invoke-ActionGameAddFromProc($body) {
